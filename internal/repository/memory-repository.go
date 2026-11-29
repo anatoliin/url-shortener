@@ -14,6 +14,10 @@ func NewURLMemoryRepository(storage map[string]string) *URLMemoryRepository {
 	return &URLMemoryRepository{storage: storage}
 }
 
+func (h *URLMemoryRepository) Ping(_ context.Context) error {
+	return nil
+}
+
 func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

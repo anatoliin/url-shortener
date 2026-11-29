@@ -15,6 +15,11 @@ type URLDbRepository struct {
 type dbConnection interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	Ping(ctx context.Context) error
+}
+
+func (h *URLDbRepository) Ping(ctx context.Context) error {
+	return h.connection.Ping(ctx)
 }
 
 func NewURLDbRepository(connection dbConnection) *URLDbRepository {

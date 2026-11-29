@@ -24,6 +24,10 @@ func (m *mockDBConnection) Exec(context.Context, string, ...any) (pgconn.Command
 	return pgconn.CommandTag{}, m.execErr
 }
 
+func (m *mockDBConnection) Ping(context.Context) error {
+	return nil
+}
+
 type mockRow struct {
 	value string
 	err   error

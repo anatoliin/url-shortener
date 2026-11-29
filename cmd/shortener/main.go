@@ -7,7 +7,9 @@ import (
 
 	"github.com/anatoliin/url-shortener/internal/config"
 	"github.com/anatoliin/url-shortener/internal/config/db"
+	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/anatoliin/url-shortener/internal/router"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog"
 )
 
@@ -15,13 +17,22 @@ func main() {
 	logger := zerolog.New(os.Stderr).With().Timestamp().Logger()
 	options := config.InitOptions(logger)
 
-	conn, err := db.NewDBConnection(options.DatabaseDSN)
-	if err != nil {
-		logger.Fatal().Err(err).Msg("failed to connect to database")
+	var conn *pgx.Conn
+	if options.DatabaseDSN != "" {
+		var err error
+		conn, err = db.NewDBConnection(options.DatabaseDSN)
+		if err != nil {
+			logger.Fatal().Err(err).Msg("failed to connect to database")
+		}
+		defer conn.Close(context.Background())
 	}
-	defer conn.Close(context.Background())
 
-	r, err := router.NewRouter(options.RedirectPrefix.URL(), options.FileStoragePath, conn, logger)
+	repo, err := repository.NewRepository(options.FileStoragePath, conn)
+	if err != nil {
+		logger.Fatal().Err(err).Msg("unable to create repository")
+	}
+
+	r, err := router.NewRouter(options.RedirectPrefix.URL(), repo, logger)
 	if err != nil {
 		logger.Fatal().Err(err).Msg("unable to create router")
 	}
