@@ -17,7 +17,7 @@ func NewURLGetHandler(service *service.URLService) *URLGetHandler {
 
 func (h *URLGetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	originalURL, err := h.urlService.GetOriginalURL(id)
+	originalURL, err := h.urlService.GetOriginalURL(r.Context(), id)
 	if err != nil {
 		http.Error(w, "", http.StatusBadRequest)
 		return

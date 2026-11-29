@@ -25,7 +25,7 @@ func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rawURL := string(body)
 
-	result, err := shortenURL(h.urlService, h.redirectURL, rawURL)
+	result, err := shortenURL(nil, h.urlService, h.redirectURL, rawURL)
 	if err != nil {
 		http.Error(w, "", http.StatusBadRequest)
 		return

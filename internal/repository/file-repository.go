@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -44,7 +45,7 @@ func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 	}, nil
 }
 
-func (h *URLFileRepository) Save(id, url string) error {
+func (h *URLFileRepository) Save(ctx context.Context, id, url string) error {
 	h.URLMemoryRepository.mu.Lock()
 	defer h.URLMemoryRepository.mu.Unlock()
 

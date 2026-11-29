@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -29,13 +30,13 @@ func NewURLShortenHandle(service *service.URLService, redirectAddress *url.URL) 
 
 const maxBodySize = 2048
 
-func shortenURL(urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
+func shortenURL(context context.Context, urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return "", ErrInvalidURL
 	}
 
-	shortURL, err := urlService.GetShortURL(rawURL)
+	shortURL, err := urlService.GetShortURL(context, rawURL)
 	if err != nil {
 		return "", err
 	}
@@ -55,7 +56,7 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := shortenURL(h.urlService, h.redirectURL, req.URL)
+	result, err := shortenURL(r.Context(), h.urlService, h.redirectURL, req.URL)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)

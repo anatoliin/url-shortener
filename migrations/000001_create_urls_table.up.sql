@@ -1,0 +1,4 @@
+CREATE TABLE urls (
+    id VARCHAR(8) PRIMARY KEY,
+    url VARCHAR(2000) NOT NULL
+);

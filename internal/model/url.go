@@ -1,5 +1,7 @@
 package model
 
+import "context"
+
 type URL struct {
 	ID          string `json:"uuid"`
 	ShortURL    string `json:"short_url"`
@@ -7,6 +9,6 @@ type URL struct {
 }
 
 type URLRepository interface {
-	FindByID(id string) (string, error)
-	Save(id, url string) error
+	FindByID(ctx context.Context, id string) (string, error)
+	Save(ctx context.Context, id, url string) error
 }

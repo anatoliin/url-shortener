@@ -40,7 +40,7 @@ func TestNewURLFileRepository(t *testing.T) {
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
 
-			got, err := repo.FindByID(tt.id)
+			got, err := repo.FindByID(nil, tt.id)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				return
@@ -91,7 +91,7 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
-			require.NoError(t, repo.Save(tt.id, tt.originalURL))
+			require.NoError(t, repo.Save(nil, tt.id, tt.originalURL))
 
 			data, err := os.ReadFile(filename)
 			require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 			reopened, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
 			for id, wantURL := range tt.wantURLs {
-				got, err := reopened.FindByID(id)
+				got, err := reopened.FindByID(nil, id)
 				require.NoError(t, err)
 				require.Equal(t, wantURL, got)
 			}
