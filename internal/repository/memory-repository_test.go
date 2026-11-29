@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -53,7 +54,7 @@ func TestURLMemoryRepository(t *testing.T) {
 			repo := NewURLMemoryRepository(tt.initialData)
 
 			if tt.save {
-				err := repo.Save(nil, tt.id, tt.url)
+				err := repo.Save(context.Background(), tt.id, tt.url)
 				if tt.wantSaveErr != nil {
 					require.ErrorIs(t, err, tt.wantSaveErr)
 				} else {
@@ -61,7 +62,7 @@ func TestURLMemoryRepository(t *testing.T) {
 				}
 			}
 
-			got, err := repo.FindByID(nil, tt.id)
+			got, err := repo.FindByID(context.Background(), tt.id)
 			if tt.wantFindErr != nil {
 				require.ErrorIs(t, err, tt.wantFindErr)
 				return
