@@ -88,7 +88,7 @@ func TestInitOptions(t *testing.T) {
 			wantAddress:         ":8080",
 			wantFileStoragePath: "data.json",
 			wantBaseURL:         defaultBaseURL,
-			wantDatabaseDSN:     "postgres://postgres:postgres@localhost:5432/postgres",
+			wantDatabaseDSN:     "",
 		},
 		{
 			name:                "command line flags",
@@ -115,7 +115,7 @@ func TestInitOptions(t *testing.T) {
 			wantAddress:         ":7070",
 			wantFileStoragePath: "data.json",
 			wantBaseURL:         defaultBaseURL,
-			wantDatabaseDSN:     "postgres://postgres:postgres@localhost:5432/postgres",
+			wantDatabaseDSN:     "",
 		},
 		{
 			name:                "base URL environment variable only",
@@ -123,7 +123,7 @@ func TestInitOptions(t *testing.T) {
 			wantAddress:         ":8080",
 			wantFileStoragePath: "data.json",
 			wantBaseURL:         "https://env.example.com",
-			wantDatabaseDSN:     "postgres://postgres:postgres@localhost:5432/postgres",
+			wantDatabaseDSN:     "",
 		},
 		{
 			name:                "file storage path environment variable only",
@@ -131,7 +131,7 @@ func TestInitOptions(t *testing.T) {
 			wantAddress:         ":8080",
 			wantFileStoragePath: "env-only.json",
 			wantBaseURL:         defaultBaseURL,
-			wantDatabaseDSN:     "postgres://postgres:postgres@localhost:5432/postgres",
+			wantDatabaseDSN:     "",
 		},
 		{
 			name:                "database DSN environment variable only",
