@@ -27,7 +27,7 @@ func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, 
 	return "", ErrNotFound
 }
 
-func (h *URLMemoryRepository) Save(id, url string) error {
+func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, exists := h.storage[id]; exists {
