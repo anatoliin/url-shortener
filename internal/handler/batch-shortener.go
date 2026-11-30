@@ -1,0 +1,83 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+
+	"github.com/anatoliin/url-shortener/internal/service"
+)
+
+type URLShortenBatchHandler struct {
+	urlService  *service.URLService
+	redirectURL *url.URL
+}
+
+type ShortenBatchRequestItem struct {
+	CorrelationId string `json:"correlation_id"`
+	OriginalURL   string `json:"original_url"`
+}
+
+type ShortenBatchResponseItem struct {
+	CorrelationId string `json:"correlation_id"`
+	ShortURL      string `json:"short_url"`
+}
+
+func NewURLShortenBatchHandler(service *service.URLService, redirectAddress *url.URL) *URLShortenBatchHandler {
+	return &URLShortenBatchHandler{service, redirectAddress}
+}
+
+func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodySize+1))
+	if err != nil || len(body) > maxBodySize {
+		http.Error(w, "", http.StatusBadRequest)
+		return
+	}
+	var req []ShortenBatchRequestItem
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "", http.StatusBadRequest)
+		return
+	}
+
+	result, err := shortenURLs(r.Context(), h.urlService, h.redirectURL, req)
+	if err != nil {
+		if errors.Is(err, ErrInvalidURL) {
+			http.Error(w, "", http.StatusBadRequest)
+		} else {
+			http.Error(w, "", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	respObject := ShortenResponse{
+		Result: result,
+	}
+
+	resp, err := json.Marshal(respObject)
+	if err != nil {
+		http.Error(w, "", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(resp)
+}
+
+func shortenURLs(context context.Context, urlService *service.URLService, redirectURL *url.URL, requestItems []ShortenBatchRequestItem) ([]ShortenBatchResponseItem, error) {
+	for _, requestItem := range requestItems {
+		parsed, err := url.ParseRequestURI(requestItem.OriginalURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return nil, ErrInvalidURL
+		}
+	}
+
+	shortURLs, err := urlService.GetShortURLs(context, requestItems)
+	if err != nil {
+		return nil, err
+	}
+
+	return redirectURL.JoinPath(shortURL).String(), nil
+}

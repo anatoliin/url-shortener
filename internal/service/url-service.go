@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/big"
 
+	"github.com/anatoliin/url-shortener/internal/handler"
 	"github.com/anatoliin/url-shortener/internal/model"
 )
 
@@ -33,6 +34,10 @@ func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (strin
 
 func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (string, error) {
 	return s.repo.FindByID(context, shortURL)
+}
+
+func (s *URLService) GetShortURLs(ctx context.Context, items []handler.ShortenBatchRequestItem) (interface{}, interface{}) {
+
 }
 
 // алгоритм генерации от ИИ

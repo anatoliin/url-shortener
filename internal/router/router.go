@@ -17,6 +17,7 @@ func NewRouter(redirectURL *url.URL, repo model.URLRepository, logger zerolog.Lo
 	r.Use(LoggingMiddleware(logger), GzipMiddleware)
 	r.Method(http.MethodPost, "/", handler.NewURLPostHandler(urlService, redirectURL))
 	r.Method(http.MethodPost, "/api/shorten", handler.NewURLShortenHandle(urlService, redirectURL))
+	r.Method(http.MethodPost, "/api/shorten/batch", handler.NewURLShortenBatchHandle(urlService, redirectURL))
 	r.Method(http.MethodGet, "/{id}", handler.NewURLGetHandler(urlService))
 	r.Method(http.MethodGet, "/ping", handler.NewPingHandler(repo))
 	return r, nil
