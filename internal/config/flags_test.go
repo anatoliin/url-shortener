@@ -167,7 +167,7 @@ func TestInitOptions(t *testing.T) {
 			t.Setenv("SERVER_ADDRESS", tt.serverAddr)
 			t.Setenv("FILE_STORAGE_PATH", tt.fileStoragePath)
 			t.Setenv("BASE_URL", tt.baseURL)
-			t.Setenv("DATABASE_DSN", tt.databaseDSN)
+			t.Setenv("DATABASE_CONN_STRING", tt.databaseDSN)
 
 			got := InitOptions(zerolog.Nop())
 			assert.Equal(t, tt.wantAddress, got.RunAddress)
