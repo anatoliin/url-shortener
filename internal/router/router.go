@@ -5,22 +5,19 @@ import (
 	"net/url"
 
 	"github.com/anatoliin/url-shortener/internal/handler"
-	"github.com/anatoliin/url-shortener/internal/repository"
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog"
 )
 
-func NewRouter(redirectURL *url.URL, path string, logger zerolog.Logger) (http.Handler, error) {
-	repo, err := repository.NewURLFileRepository(path)
-	if err != nil {
-		return nil, err
-	}
+func NewRouter(redirectURL *url.URL, repo model.URLRepository, logger zerolog.Logger) (http.Handler, error) {
 	urlService := service.NewURLService(repo)
 	r := chi.NewRouter()
 	r.Use(LoggingMiddleware(logger), GzipMiddleware)
 	r.Method(http.MethodPost, "/", handler.NewURLPostHandler(urlService, redirectURL))
 	r.Method(http.MethodPost, "/api/shorten", handler.NewURLShortenHandle(urlService, redirectURL))
 	r.Method(http.MethodGet, "/{id}", handler.NewURLGetHandler(urlService))
+	r.Method(http.MethodGet, "/ping", handler.NewPingHandler(repo))
 	return r, nil
 }
