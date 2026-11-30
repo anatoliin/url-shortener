@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"math/big"
@@ -16,13 +17,13 @@ func NewURLService(repo model.URLRepository) *URLService {
 	return &URLService{repo}
 }
 
-func (s *URLService) GetShortURL(originalURL string) (string, error) {
+func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (string, error) {
 	for range 10 {
 		short, err := GenerateString(8)
 		if err != nil {
 			return "", err
 		}
-		err = s.repo.Save(short, originalURL)
+		err = s.repo.Save(ctx, short, originalURL)
 		if err == nil {
 			return short, nil
 		}
@@ -30,8 +31,8 @@ func (s *URLService) GetShortURL(originalURL string) (string, error) {
 	return "", ErrInternal
 }
 
-func (s *URLService) GetOriginalURL(shortURL string) (string, error) {
-	return s.repo.FindByID(shortURL)
+func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (string, error) {
+	return s.repo.FindByID(context, shortURL)
 }
 
 // алгоритм генерации от ИИ
