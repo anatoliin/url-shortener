@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -27,7 +28,11 @@ func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	result, err := shortenURL(r.Context(), h.urlService, h.redirectURL, rawURL)
 	if err != nil {
-		http.Error(w, "", http.StatusBadRequest)
+		if errors.Is(err, ErrInvalidURL) {
+			http.Error(w, "", http.StatusBadRequest)
+		} else {
+			http.Error(w, "", http.StatusInternalServerError)
+		}
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")

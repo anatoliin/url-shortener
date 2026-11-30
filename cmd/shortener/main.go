@@ -25,6 +25,9 @@ func main() {
 			logger.Fatal().Err(err).Msg("failed to connect to database")
 		}
 		defer conn.Close(context.Background())
+		if err := db.Migrate(options.DatabaseDSN); err != nil {
+			logger.Fatal().Err(err).Msg("failed to apply database migrations")
+		}
 	}
 
 	repo, err := repository.NewRepository(options.FileStoragePath, conn)
