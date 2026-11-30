@@ -42,7 +42,7 @@ type Options struct {
 	RunAddress      string  `env:"SERVER_ADDRESS"`
 	FileStoragePath string  `env:"FILE_STORAGE_PATH"`
 	RedirectPrefix  baseURL `env:"BASE_URL"`
-	DatabaseDSN     string  `env:"DATABASE_CONN_STRING"`
+	DatabaseDSN     string  `env:"DATABASE_DSN"`
 }
 
 func InitOptions(logger zerolog.Logger) Options {
