@@ -17,12 +17,12 @@ type URLShortenBatchHandler struct {
 }
 
 type ShortenBatchRequestItem struct {
-	CorrelationId string `json:"correlation_id"`
+	CorrelationID string `json:"correlation_id"`
 	OriginalURL   string `json:"original_url"`
 }
 
 type ShortenBatchResponseItem struct {
-	CorrelationId string `json:"correlation_id"`
+	CorrelationID string `json:"correlation_id"`
 	ShortURL      string `json:"short_url"`
 }
 
@@ -83,7 +83,7 @@ func shortenURLs(context context.Context, urlService *service.URLService, redire
 	responseItems := make([]ShortenBatchResponseItem, len(requestItems))
 	for i, item := range requestItems {
 		responseItems[i] = ShortenBatchResponseItem{
-			CorrelationId: item.CorrelationId,
+			CorrelationID: item.CorrelationID,
 			ShortURL:      redirectURL.JoinPath(shortURLs[i]).String(),
 		}
 	}
