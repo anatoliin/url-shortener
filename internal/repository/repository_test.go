@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -12,14 +11,14 @@ func TestNewRepository(t *testing.T) {
 	tests := []struct {
 		name        string
 		path        func(t *testing.T) string
-		connection  *pgx.Conn
+		connection  dbConnection
 		wantType    any
 		wantErr     bool
 		wantNilRepo bool
 	}{
 		{
 			name:       "database repository",
-			connection: &pgx.Conn{},
+			connection: &mockDBConnection{},
 			wantType:   &URLDbRepository{},
 		},
 		{

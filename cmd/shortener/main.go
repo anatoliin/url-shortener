@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/http"
 	"os"
 
@@ -9,7 +8,7 @@ import (
 	"github.com/anatoliin/url-shortener/internal/config/db"
 	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/anatoliin/url-shortener/internal/router"
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 )
 
@@ -17,14 +16,14 @@ func main() {
 	logger := zerolog.New(os.Stderr).With().Timestamp().Logger()
 	options := config.InitOptions(logger)
 
-	var conn *pgx.Conn
+	var conn *pgxpool.Pool
 	if options.DatabaseDSN != "" {
 		var err error
 		conn, err = db.NewDBConnection(options.DatabaseDSN)
 		if err != nil {
 			logger.Fatal().Err(err).Msg("failed to connect to database")
 		}
-		defer conn.Close(context.Background())
+		defer conn.Close()
 		if err := db.Migrate(options.DatabaseDSN); err != nil {
 			logger.Fatal().Err(err).Msg("failed to apply database migrations")
 		}

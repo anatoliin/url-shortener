@@ -2,10 +2,9 @@ package repository
 
 import (
 	"github.com/anatoliin/url-shortener/internal/model"
-	"github.com/jackc/pgx/v5"
 )
 
-func NewRepository(path string, conn *pgx.Conn) (model.URLRepository, error) {
+func NewRepository(path string, conn dbConnection) (model.URLRepository, error) {
 	if conn != nil {
 		return NewURLDbRepository(conn), nil
 	}
