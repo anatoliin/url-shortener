@@ -52,11 +52,7 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	respObject := ShortenResponse{
-		Result: result,
-	}
-
-	resp, err := json.Marshal(respObject)
+	resp, err := json.Marshal(result)
 	if err != nil {
 		http.Error(w, "", http.StatusInternalServerError)
 		return
@@ -74,10 +70,22 @@ func shortenURLs(context context.Context, urlService *service.URLService, redire
 		}
 	}
 
-	shortURLs, err := urlService.GetShortURLs(context, requestItems)
+	originalURLs := make([]string, len(requestItems))
+	for i, item := range requestItems {
+		originalURLs[i] = item.OriginalURL
+	}
+
+	shortURLs, err := urlService.GetShortURLs(context, originalURLs)
 	if err != nil {
 		return nil, err
 	}
 
-	return redirectURL.JoinPath(shortURL).String(), nil
+	responseItems := make([]ShortenBatchResponseItem, len(requestItems))
+	for i, item := range requestItems {
+		responseItems[i] = ShortenBatchResponseItem{
+			CorrelationId: item.CorrelationId,
+			ShortURL:      redirectURL.JoinPath(shortURLs[i]).String(),
+		}
+	}
+	return responseItems, nil
 }

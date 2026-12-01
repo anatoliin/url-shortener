@@ -24,7 +24,7 @@ type ShortenResponse struct {
 	Result string `json:"result"`
 }
 
-func NewURLShortenHandle(service *service.URLService, redirectAddress *url.URL) *URLShortenHandler {
+func NewURLShortenHandler(service *service.URLService, redirectAddress *url.URL) *URLShortenHandler {
 	return &URLShortenHandler{service, redirectAddress}
 }
 
