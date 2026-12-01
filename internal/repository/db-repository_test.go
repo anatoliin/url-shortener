@@ -139,6 +139,17 @@ func TestURLDbRepository_FindByID(t *testing.T) {
 	}
 }
 
+func TestURLDbRepository_FindShortURLByOriginalURL(t *testing.T) {
+	repo := NewURLDbRepository(&mockDBConnection{
+		row: mockRow{value: "short-code"},
+	})
+
+	got, err := repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
+
+	require.NoError(t, err)
+	require.Equal(t, "short-code", got)
+}
+
 func TestURLDbRepository_Save(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -154,6 +165,14 @@ func TestURLDbRepository_Save(t *testing.T) {
 				Code: "23505",
 			},
 			wantErr: ErrCollision,
+		},
+		{
+			name: "duplicate original URL",
+			execErr: &pgconn.PgError{
+				Code:           "23505",
+				ConstraintName: "urls_url_unique",
+			},
+			wantErr: model.ErrURLAlreadyExists,
 		},
 		{
 			name:    "database error",

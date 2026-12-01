@@ -13,6 +13,8 @@ type URLService struct {
 	repo model.URLRepository
 }
 
+var ErrURLAlreadyExists = model.ErrURLAlreadyExists
+
 func NewURLService(repo model.URLRepository) *URLService {
 	return &URLService{repo}
 }
@@ -26,6 +28,16 @@ func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (strin
 		err = s.repo.Save(ctx, short, originalURL)
 		if err == nil {
 			return short, nil
+		}
+		if errors.Is(err, model.ErrURLAlreadyExists) {
+			existingShortURL, lookupErr := s.repo.FindShortURLByOriginalURL(ctx, originalURL)
+			if lookupErr != nil {
+				return "", lookupErr
+			}
+			return existingShortURL, model.ErrURLAlreadyExists
+		}
+		if !errors.Is(err, model.ErrCollision) {
+			return "", err
 		}
 	}
 	return "", ErrInternal

@@ -46,6 +46,8 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)
+		} else if errors.Is(err, service.ErrURLAlreadyExists) {
+			http.Error(w, "", http.StatusConflict)
 		} else {
 			http.Error(w, "", http.StatusInternalServerError)
 		}

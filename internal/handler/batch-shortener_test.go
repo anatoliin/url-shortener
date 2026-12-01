@@ -92,6 +92,23 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 		require.JSONEq(t, `[]`, response.Body.String())
 	})
 
+	t.Run("returns conflict when URL already exists", func(t *testing.T) {
+		const originalURL = "https://example.com/already-shortened"
+		repo := repository.NewURLMemoryRepository(make(map[string]string))
+		require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
+		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL)
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/api/shorten/batch",
+			strings.NewReader(`[{"correlation_id":"1","original_url":"`+originalURL+`"}]`),
+		)
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		require.Equal(t, http.StatusConflict, response.Code)
+	})
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			handler := NewURLShortenBatchHandler(
@@ -130,6 +147,10 @@ type failingBatchRepository struct {
 }
 
 func (r failingBatchRepository) FindByID(context.Context, string) (string, error) {
+	return "", r.err
+}
+
+func (r failingBatchRepository) FindShortURLByOriginalURL(context.Context, string) (string, error) {
 	return "", r.err
 }
 

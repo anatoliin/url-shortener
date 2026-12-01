@@ -35,3 +35,17 @@ func TestURLService_GetShortURLsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, shortURLs)
 }
+
+func TestURLService_GetShortURLReturnsExistingCodeOnConflict(t *testing.T) {
+	const (
+		originalURL = "https://example.com/already-shortened"
+		existingID  = "existing"
+	)
+	repo := repository.NewURLMemoryRepository(map[string]string{existingID: originalURL})
+	urlService := NewURLService(repo)
+
+	shortURL, err := urlService.GetShortURL(context.Background(), originalURL)
+
+	require.ErrorIs(t, err, ErrURLAlreadyExists)
+	require.Equal(t, existingID, shortURL)
+}

@@ -29,6 +29,17 @@ func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, 
 	return "", ErrNotFound
 }
 
+func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, originalURL string) (string, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for shortURL, storedURL := range h.storage {
+		if storedURL == originalURL {
+			return shortURL, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
 func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -38,6 +49,11 @@ func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
 func (h *URLMemoryRepository) saveLocked(id, url string) error {
 	if _, exists := h.storage[id]; exists {
 		return ErrCollision
+	}
+	for _, existingURL := range h.storage {
+		if existingURL == url {
+			return model.ErrURLAlreadyExists
+		}
 	}
 	h.storage[id] = url
 	return nil
@@ -59,7 +75,20 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 		if _, exists := batchIDs[item.ShortURL]; exists {
 			return ErrCollision
 		}
+		for _, existingURL := range h.storage {
+			if existingURL == item.OriginalURL {
+				return model.ErrURLAlreadyExists
+			}
+		}
 		batchIDs[item.ShortURL] = struct{}{}
+	}
+
+	batchURLs := make(map[string]struct{}, len(urls))
+	for _, item := range urls {
+		if _, exists := batchURLs[item.OriginalURL]; exists {
+			return model.ErrURLAlreadyExists
+		}
+		batchURLs[item.OriginalURL] = struct{}{}
 	}
 
 	for _, item := range urls {

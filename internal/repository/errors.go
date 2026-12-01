@@ -1,8 +1,12 @@
 package repository
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/anatoliin/url-shortener/internal/model"
+)
 
 var (
 	ErrNotFound  = errors.New("url not found")
-	ErrCollision = errors.New("code collision")
+	ErrCollision = model.ErrCollision
 )

@@ -30,6 +30,10 @@ func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)
+		} else if errors.Is(err, service.ErrURLAlreadyExists) {
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(result))
 		} else {
 			http.Error(w, "", http.StatusInternalServerError)
 		}

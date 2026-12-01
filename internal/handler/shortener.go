@@ -38,6 +38,9 @@ func shortenURL(context context.Context, urlService *service.URLService, redirec
 
 	shortURL, err := urlService.GetShortURL(context, rawURL)
 	if err != nil {
+		if errors.Is(err, service.ErrURLAlreadyExists) && shortURL != "" {
+			return redirectURL.JoinPath(shortURL).String(), err
+		}
 		return "", err
 	}
 
@@ -60,6 +63,15 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)
+		} else if errors.Is(err, service.ErrURLAlreadyExists) {
+			resp, marshalErr := json.Marshal(ShortenResponse{Result: result})
+			if marshalErr != nil {
+				http.Error(w, "", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write(resp)
 		} else {
 			http.Error(w, "", http.StatusInternalServerError)
 		}

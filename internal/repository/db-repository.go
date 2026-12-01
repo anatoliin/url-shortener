@@ -14,9 +14,10 @@ type URLDbRepository struct {
 }
 
 const (
-	selectURLStatement     = "SELECT url FROM urls WHERE id = $1"
-	insertURLStatementName = "insert_url"
-	insertURLStatement     = "INSERT INTO urls (id, url) VALUES ($1, $2)"
+	selectURLStatement      = "SELECT url FROM urls WHERE id = $1"
+	selectShortURLStatement = "SELECT id FROM urls WHERE url = $1"
+	insertURLStatementName  = "insert_url"
+	insertURLStatement      = "INSERT INTO urls (id, url) VALUES ($1, $2)"
 )
 
 type dbConnection interface {
@@ -45,6 +46,18 @@ func (h *URLDbRepository) FindByID(ctx context.Context, id string) (string, erro
 	return url, nil
 }
 
+func (h *URLDbRepository) FindShortURLByOriginalURL(ctx context.Context, originalURL string) (string, error) {
+	var shortURL string
+	err := h.connection.QueryRow(ctx, selectShortURLStatement, originalURL).Scan(&shortURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return shortURL, nil
+}
+
 func (h *URLDbRepository) Save(ctx context.Context, id, url string) error {
 	_, err := h.connection.Exec(ctx, insertURLStatement, id, url)
 	return mapSaveError(err)
@@ -53,6 +66,9 @@ func (h *URLDbRepository) Save(ctx context.Context, id, url string) error {
 func mapSaveError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if pgErr.ConstraintName == "urls_url_unique" {
+			return model.ErrURLAlreadyExists
+		}
 		return ErrCollision
 	}
 	return err

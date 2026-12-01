@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestURLPostHandler_ServeHTTP(t *testing.T) {
@@ -138,4 +140,21 @@ func TestURLPostHandler_ServeHTTP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestURLPostHandler_ReturnsConflictForExistingURL(t *testing.T) {
+	const originalURL = "https://example.com/already-shortened"
+	repo := repository.NewURLMemoryRepository(make(map[string]string))
+	require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
+	redirectURL, err := url.Parse("https://short.example")
+	require.NoError(t, err)
+	handler := NewURLPostHandler(service.NewURLService(repo), redirectURL)
+
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(originalURL))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusConflict, response.Code)
+	require.Equal(t, "https://short.example/existing", response.Body.String())
+	require.Equal(t, "text/plain", response.Header().Get("Content-Type"))
 }
