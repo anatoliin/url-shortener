@@ -123,7 +123,7 @@ func TestURLShortenHandler_ServeHTTP(t *testing.T) {
 			repo := repository.NewURLMemoryRepository(make(map[string]string))
 			urlService := service.NewURLService(repo)
 			r := chi.NewRouter()
-			r.Method(http.MethodPost, "/api/shorten", NewURLShortenHandle(urlService, redirectURL))
+			r.Method(http.MethodPost, "/api/shorten", NewURLShortenHandler(urlService, redirectURL))
 			ts := httptest.NewServer(r)
 			defer ts.Close()
 

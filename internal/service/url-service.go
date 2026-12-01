@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"math/big"
@@ -16,13 +17,13 @@ func NewURLService(repo model.URLRepository) *URLService {
 	return &URLService{repo}
 }
 
-func (s *URLService) GetShortURL(originalURL string) (string, error) {
+func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (string, error) {
 	for range 10 {
 		short, err := GenerateString(8)
 		if err != nil {
 			return "", err
 		}
-		err = s.repo.Save(short, originalURL)
+		err = s.repo.Save(ctx, short, originalURL)
 		if err == nil {
 			return short, nil
 		}
@@ -30,8 +31,29 @@ func (s *URLService) GetShortURL(originalURL string) (string, error) {
 	return "", ErrInternal
 }
 
-func (s *URLService) GetOriginalURL(shortURL string) (string, error) {
-	return s.repo.FindByID(shortURL)
+func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (string, error) {
+	return s.repo.FindByID(context, shortURL)
+}
+
+func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([]string, error) {
+	shortURLs := make([]string, len(originalURLs))
+	urls := make([]model.URL, len(originalURLs))
+	for i, originalURL := range originalURLs {
+		shortURL, err := GenerateString(8)
+		if err != nil {
+			return nil, err
+		}
+		shortURLs[i] = shortURL
+		urls[i] = model.URL{
+			ShortURL:    shortURL,
+			OriginalURL: originalURL,
+		}
+	}
+
+	if err := s.repo.SaveBatch(ctx, urls); err != nil {
+		return nil, err
+	}
+	return shortURLs, nil
 }
 
 // алгоритм генерации от ИИ
