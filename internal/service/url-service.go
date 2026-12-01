@@ -37,12 +37,21 @@ func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (s
 
 func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([]string, error) {
 	shortURLs := make([]string, len(originalURLs))
+	urls := make([]model.URL, len(originalURLs))
 	for i, originalURL := range originalURLs {
-		shortURL, err := s.GetShortURL(ctx, originalURL)
+		shortURL, err := GenerateString(8)
 		if err != nil {
 			return nil, err
 		}
 		shortURLs[i] = shortURL
+		urls[i] = model.URL{
+			ShortURL:    shortURL,
+			OriginalURL: originalURL,
+		}
+	}
+
+	if err := s.repo.SaveBatch(ctx, urls); err != nil {
+		return nil, err
 	}
 	return shortURLs, nil
 }

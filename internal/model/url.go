@@ -11,5 +11,6 @@ type URL struct {
 type URLRepository interface {
 	FindByID(ctx context.Context, id string) (string, error)
 	Save(ctx context.Context, id, url string) error
+	SaveBatch(ctx context.Context, urls []URL) error
 	Ping(ctx context.Context) error
 }
