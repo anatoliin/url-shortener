@@ -13,6 +13,7 @@ import (
 	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/anatoliin/url-shortener/internal/service"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +50,7 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 
 	t.Run("shortens batch and preserves correlation IDs", func(t *testing.T) {
 		repo := repository.NewURLMemoryRepository(make(map[string]string))
-		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL)
+		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
 		requestBody := `[
 			{"correlation_id":"first","original_url":"https://example.com/one"},
 			{"correlation_id":"second","original_url":"http://example.org/two"}
@@ -79,10 +80,7 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 	})
 
 	t.Run("empty batch returns empty JSON array", func(t *testing.T) {
-		handler := NewURLShortenBatchHandler(
-			service.NewURLService(repository.NewURLMemoryRepository(make(map[string]string))),
-			redirectURL,
-		)
+		handler := NewURLShortenBatchHandler(service.NewURLService(repository.NewURLMemoryRepository(make(map[string]string))), redirectURL, zerolog.Nop())
 		request := httptest.NewRequest(http.MethodPost, "/api/shorten/batch", strings.NewReader(`[]`))
 		response := httptest.NewRecorder()
 
@@ -96,7 +94,7 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 		const originalURL = "https://example.com/already-shortened"
 		repo := repository.NewURLMemoryRepository(make(map[string]string))
 		require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
-		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL)
+		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/api/shorten/batch",
@@ -111,10 +109,7 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := NewURLShortenBatchHandler(
-				service.NewURLService(repository.NewURLMemoryRepository(make(map[string]string))),
-				redirectURL,
-			)
+			handler := NewURLShortenBatchHandler(service.NewURLService(repository.NewURLMemoryRepository(make(map[string]string))), redirectURL, zerolog.Nop())
 			request := httptest.NewRequest(http.MethodPost, "/api/shorten/batch", strings.NewReader(tt.body))
 			response := httptest.NewRecorder()
 
@@ -125,10 +120,7 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 	}
 
 	t.Run("returns internal server error when batch save fails", func(t *testing.T) {
-		handler := NewURLShortenBatchHandler(
-			service.NewURLService(failingBatchRepository{err: errors.New("database unavailable")}),
-			redirectURL,
-		)
+		handler := NewURLShortenBatchHandler(service.NewURLService(failingBatchRepository{err: errors.New("database unavailable")}), redirectURL, zerolog.Nop())
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/api/shorten/batch",

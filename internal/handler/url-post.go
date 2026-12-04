@@ -7,15 +7,17 @@ import (
 	"net/url"
 
 	"github.com/anatoliin/url-shortener/internal/service"
+	"github.com/rs/zerolog"
 )
 
 type URLPostHandler struct {
 	urlService  *service.URLService
 	redirectURL *url.URL
+	logger      zerolog.Logger
 }
 
-func NewURLPostHandler(service *service.URLService, redirectAddress *url.URL) *URLPostHandler {
-	return &URLPostHandler{service, redirectAddress}
+func NewURLPostHandler(service *service.URLService, redirectAddress *url.URL, logger zerolog.Logger) *URLPostHandler {
+	return &URLPostHandler{service, redirectAddress, logger}
 }
 
 func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -35,6 +37,7 @@ func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = w.Write([]byte(result))
 		} else {
+			h.logger.Error().Err(err).Msg("error shortening URL")
 			http.Error(w, "", http.StatusInternalServerError)
 		}
 		return

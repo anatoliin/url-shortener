@@ -15,5 +15,9 @@ func NewDBConnection(dbDSN string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
+	if err := Migrate(dbDSN); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	return pool, nil
 }

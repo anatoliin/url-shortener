@@ -15,10 +15,10 @@ func NewRouter(redirectURL *url.URL, repo model.URLRepository, logger zerolog.Lo
 	urlService := service.NewURLService(repo)
 	r := chi.NewRouter()
 	r.Use(LoggingMiddleware(logger), GzipMiddleware)
-	r.Method(http.MethodPost, "/", handler.NewURLPostHandler(urlService, redirectURL))
-	r.Method(http.MethodPost, "/api/shorten", handler.NewURLShortenHandler(urlService, redirectURL))
-	r.Method(http.MethodPost, "/api/shorten/batch", handler.NewURLShortenBatchHandler(urlService, redirectURL))
+	r.Method(http.MethodPost, "/", handler.NewURLPostHandler(urlService, redirectURL, logger))
+	r.Method(http.MethodPost, "/api/shorten", handler.NewURLShortenHandler(urlService, redirectURL, logger))
+	r.Method(http.MethodPost, "/api/shorten/batch", handler.NewURLShortenBatchHandler(urlService, redirectURL, logger))
 	r.Method(http.MethodGet, "/{id}", handler.NewURLGetHandler(urlService))
-	r.Method(http.MethodGet, "/ping", handler.NewPingHandler(repo))
+	r.Method(http.MethodGet, "/ping", handler.NewPingHandler(repo, logger))
 	return r, nil
 }

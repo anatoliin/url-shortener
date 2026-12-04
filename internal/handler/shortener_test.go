@@ -12,6 +12,7 @@ import (
 	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,7 +126,7 @@ func TestURLShortenHandler_ServeHTTP(t *testing.T) {
 			repo := repository.NewURLMemoryRepository(make(map[string]string))
 			urlService := service.NewURLService(repo)
 			r := chi.NewRouter()
-			r.Method(http.MethodPost, "/api/shorten", NewURLShortenHandler(urlService, redirectURL))
+			r.Method(http.MethodPost, "/api/shorten", NewURLShortenHandler(urlService, redirectURL, zerolog.Nop()))
 			ts := httptest.NewServer(r)
 			defer ts.Close()
 
@@ -148,7 +149,7 @@ func TestURLShortenHandler_ReturnsConflictForExistingURL(t *testing.T) {
 	require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
-	handler := NewURLShortenHandler(service.NewURLService(repo), redirectURL)
+	handler := NewURLShortenHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
 
 	request := httptest.NewRequest(http.MethodPost, "/api/shorten", strings.NewReader(`{"url":"`+originalURL+`"}`))
 	response := httptest.NewRecorder()

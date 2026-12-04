@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -39,7 +40,7 @@ func TestPingHandler_ServeHTTP(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := NewPingHandler(stubPinger{err: tt.pingErr})
+			handler := NewPingHandler(stubPinger{err: tt.pingErr}, zerolog.Nop())
 			request := httptest.NewRequest(http.MethodGet, "/ping", nil)
 			response := httptest.NewRecorder()
 

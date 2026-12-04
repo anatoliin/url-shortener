@@ -9,11 +9,13 @@ import (
 	"net/url"
 
 	"github.com/anatoliin/url-shortener/internal/service"
+	"github.com/rs/zerolog"
 )
 
 type URLShortenHandler struct {
 	urlService  *service.URLService
 	redirectURL *url.URL
+	logger      zerolog.Logger
 }
 
 type ShortenRequest struct {
@@ -24,8 +26,8 @@ type ShortenResponse struct {
 	Result string `json:"result"`
 }
 
-func NewURLShortenHandler(service *service.URLService, redirectAddress *url.URL) *URLShortenHandler {
-	return &URLShortenHandler{service, redirectAddress}
+func NewURLShortenHandler(service *service.URLService, redirectAddress *url.URL, logger zerolog.Logger) *URLShortenHandler {
+	return &URLShortenHandler{service, redirectAddress, logger}
 }
 
 const maxBodySize = 2048
@@ -66,6 +68,7 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, service.ErrURLAlreadyExists) {
 			resp, marshalErr := json.Marshal(ShortenResponse{Result: result})
 			if marshalErr != nil {
+				h.logger.Error().Err(marshalErr).Msg("error encoding conflict response")
 				http.Error(w, "", http.StatusInternalServerError)
 				return
 			}
@@ -73,6 +76,7 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = w.Write(resp)
 		} else {
+			h.logger.Error().Err(err).Msg("error shortening URL")
 			http.Error(w, "", http.StatusInternalServerError)
 		}
 		return
@@ -84,6 +88,7 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := json.Marshal(respObject)
 	if err != nil {
+		h.logger.Error().Err(err).Msg("error encoding shorten response")
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}

@@ -48,7 +48,7 @@ type Options struct {
 func InitOptions(logger zerolog.Logger) Options {
 	options := new(Options)
 	flag.StringVar(&options.RunAddress, "a", ":8080", "address and port to run server")
-	flag.StringVar(&options.FileStoragePath, "f", "data.json", "file storage path")
+	flag.StringVar(&options.FileStoragePath, "f", "", "file storage path")
 	flag.StringVar(&options.DatabaseDSN, "d", "", "database to connect to")
 
 	if err := options.RedirectPrefix.Set(defaultBaseURL); err != nil {

@@ -9,11 +9,13 @@ import (
 	"net/url"
 
 	"github.com/anatoliin/url-shortener/internal/service"
+	"github.com/rs/zerolog"
 )
 
 type URLShortenBatchHandler struct {
 	urlService  *service.URLService
 	redirectURL *url.URL
+	logger      zerolog.Logger
 }
 
 type ShortenBatchRequestItem struct {
@@ -26,8 +28,8 @@ type ShortenBatchResponseItem struct {
 	ShortURL      string `json:"short_url"`
 }
 
-func NewURLShortenBatchHandler(service *service.URLService, redirectAddress *url.URL) *URLShortenBatchHandler {
-	return &URLShortenBatchHandler{service, redirectAddress}
+func NewURLShortenBatchHandler(service *service.URLService, redirectAddress *url.URL, logger zerolog.Logger) *URLShortenBatchHandler {
+	return &URLShortenBatchHandler{service, redirectAddress, logger}
 }
 
 func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +51,7 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		} else if errors.Is(err, service.ErrURLAlreadyExists) {
 			http.Error(w, "", http.StatusConflict)
 		} else {
+			h.logger.Error().Err(err).Msg("error in batch shortening URL")
 			http.Error(w, "", http.StatusInternalServerError)
 		}
 		return
@@ -56,6 +59,7 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 
 	resp, err := json.Marshal(result)
 	if err != nil {
+		h.logger.Error().Err(err).Msg("error encoding batch shorten response")
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
