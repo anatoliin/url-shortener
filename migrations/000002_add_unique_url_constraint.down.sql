@@ -1,0 +1,2 @@
+ALTER TABLE urls
+DROP CONSTRAINT IF EXISTS urls_url_unique;
