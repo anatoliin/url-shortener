@@ -67,12 +67,8 @@ func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) err
 }
 
 func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
-	batchIDs := make(map[string]struct{}, len(urls))
 	for _, item := range urls {
 		if _, exists := h.storage[item.ShortURL]; exists {
-			return ErrCollision
-		}
-		if _, exists := batchIDs[item.ShortURL]; exists {
 			return ErrCollision
 		}
 		for _, existingURL := range h.storage {
@@ -80,7 +76,6 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 				return model.ErrURLAlreadyExists
 			}
 		}
-		batchIDs[item.ShortURL] = struct{}{}
 	}
 
 	batchURLs := make(map[string]struct{}, len(urls))
