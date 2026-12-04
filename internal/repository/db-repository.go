@@ -16,14 +16,13 @@ type URLDbRepository struct {
 const (
 	selectURLStatement      = "SELECT url FROM urls WHERE id = $1"
 	selectShortURLStatement = "SELECT id FROM urls WHERE url = $1"
-	insertURLStatementName  = "insert_url"
 	insertURLStatement      = "INSERT INTO urls (id, url) VALUES ($1, $2)"
 )
 
 type dbConnection interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
-	Begin(ctx context.Context) (pgx.Tx, error)
+	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
 	Ping(ctx context.Context) error
 }
 
@@ -79,23 +78,21 @@ func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) error
 		return nil
 	}
 
-	tx, err := h.connection.Begin(ctx)
-	if err != nil {
-		return err
-	}
-
-	if _, err := tx.Prepare(ctx, insertURLStatementName, insertURLStatement); err != nil {
-		rollbackErr := tx.Rollback(ctx)
-		return errors.Join(err, rollbackErr)
-	}
-
+	var batch pgx.Batch
 	for _, item := range urls {
-		_, err := tx.Exec(ctx, insertURLStatementName, item.ShortURL, item.OriginalURL)
-		if err != nil {
-			rollbackErr := tx.Rollback(ctx)
-			return errors.Join(mapSaveError(err), rollbackErr)
+		batch.Queue(insertURLStatement, item.ShortURL, item.OriginalURL)
+	}
+
+	results := h.connection.SendBatch(ctx, &batch)
+	for range urls {
+		if _, err := results.Exec(); err != nil {
+			closeErr := results.Close()
+			return errors.Join(mapSaveError(err), closeErr)
 		}
 	}
+	if err := results.Close(); err != nil {
+		return mapSaveError(err)
+	}
 
-	return tx.Commit(ctx)
+	return nil
 }

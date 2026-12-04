@@ -21,7 +21,7 @@ func NewPingHandler(connection pinger, logger zerolog.Logger) *PingHandler {
 }
 
 func (h *PingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if err := h.connection.Ping(context.Background()); err != nil {
+	if err := h.connection.Ping(r.Context()); err != nil {
 		h.logger.Error().Err(err).Msg("database ping failed")
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
