@@ -15,23 +15,33 @@ type mockDBConnection struct {
 	row          pgx.Row
 	rowErr       error
 	execErr      error
+	execSQL      string
+	execArgs     []any
+	querySQL     string
+	queryArgs    []any
 	closeErr     error
 	batchCalls   int
 	batchSize    int
+	batch        *pgx.Batch
 	batchResults *mockBatchResults
 }
 
-func (m *mockDBConnection) QueryRow(context.Context, string, ...any) pgx.Row {
+func (m *mockDBConnection) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	m.querySQL = sql
+	m.queryArgs = args
 	return m.row
 }
 
-func (m *mockDBConnection) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+func (m *mockDBConnection) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	m.execSQL = sql
+	m.execArgs = args
 	return pgconn.CommandTag{}, m.execErr
 }
 
 func (m *mockDBConnection) SendBatch(_ context.Context, batch *pgx.Batch) pgx.BatchResults {
 	m.batchCalls++
 	m.batchSize = len(batch.QueuedQueries)
+	m.batch = batch
 	m.batchResults = &mockBatchResults{execErr: m.execErr, closeErr: m.closeErr}
 	return m.batchResults
 }
@@ -112,10 +122,13 @@ func TestURLDbRepository_FindByID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := NewURLDbRepository(&mockDBConnection{row: tt.row})
+			conn := &mockDBConnection{row: tt.row}
+			repo := NewURLDbRepository(conn)
 
 			got, err := repo.FindByID(context.Background(), "abc123")
 
+			require.Equal(t, selectURLStatement, conn.querySQL)
+			require.Equal(t, []any{"abc123"}, conn.queryArgs)
 			if tt.wantErr != nil {
 				require.EqualError(t, err, tt.wantErr.Error())
 				require.Empty(t, got)
@@ -128,14 +141,17 @@ func TestURLDbRepository_FindByID(t *testing.T) {
 }
 
 func TestURLDbRepository_FindShortURLByOriginalURL(t *testing.T) {
-	repo := NewURLDbRepository(&mockDBConnection{
+	conn := &mockDBConnection{
 		row: mockRow{value: "short-code"},
-	})
+	}
+	repo := NewURLDbRepository(conn)
 
 	got, err := repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
 
 	require.NoError(t, err)
 	require.Equal(t, "short-code", got)
+	require.Equal(t, selectShortURLStatement, conn.querySQL)
+	require.Equal(t, []any{"https://example.com"}, conn.queryArgs)
 }
 
 func TestURLDbRepository_Save(t *testing.T) {
@@ -148,9 +164,10 @@ func TestURLDbRepository_Save(t *testing.T) {
 			name: "saves URL",
 		},
 		{
-			name: "duplicate ID",
+			name: "duplicate short URL",
 			execErr: &pgconn.PgError{
-				Code: "23505",
+				Code:           "23505",
+				ConstraintName: "urls_short_url_unique",
 			},
 			wantErr: ErrCollision,
 		},
@@ -171,7 +188,8 @@ func TestURLDbRepository_Save(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := NewURLDbRepository(&mockDBConnection{execErr: tt.execErr})
+			conn := &mockDBConnection{execErr: tt.execErr}
+			repo := NewURLDbRepository(conn)
 
 			err := repo.Save(context.Background(), "abc123", "https://example.com")
 
@@ -180,6 +198,8 @@ func TestURLDbRepository_Save(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			require.Equal(t, insertURLStatement, conn.execSQL)
+			require.Equal(t, []any{"abc123", "https://example.com"}, conn.execArgs)
 		})
 	}
 }
@@ -201,6 +221,10 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 		require.Equal(t, len(urls), conn.batchSize)
 		require.Equal(t, len(urls), conn.batchResults.execCalls)
 		require.True(t, conn.batchResults.closed)
+		for i, query := range conn.batch.QueuedQueries {
+			require.Equal(t, insertURLStatement, query.SQL)
+			require.Equal(t, []any{urls[i].ShortURL, urls[i].OriginalURL}, query.Arguments)
+		}
 	})
 
 	t.Run("returns batch execution failure", func(t *testing.T) {

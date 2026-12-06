@@ -14,9 +14,9 @@ type URLDbRepository struct {
 }
 
 const (
-	selectURLStatement      = "SELECT url FROM urls WHERE id = $1"
-	selectShortURLStatement = "SELECT id FROM urls WHERE url = $1"
-	insertURLStatement      = "INSERT INTO urls (id, url) VALUES ($1, $2)"
+	selectURLStatement      = "SELECT url FROM urls WHERE short_url = $1"
+	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1"
+	insertURLStatement      = "INSERT INTO urls (short_url, url) VALUES ($1, $2)"
 )
 
 type dbConnection interface {
