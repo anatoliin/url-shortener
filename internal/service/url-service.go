@@ -21,7 +21,7 @@ func NewURLService(repo model.URLRepository) *URLService {
 
 func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (string, error) {
 	for range 10 {
-		shortURLs, err := GenerateStrings(8, 1)
+		shortURLs, err := GenerateUniqueStrings(8, 1)
 		if err != nil {
 			return "", err
 		}
@@ -49,7 +49,7 @@ func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (s
 }
 
 func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([]string, error) {
-	shortURLs, err := GenerateStrings(8, len(originalURLs))
+	uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([
 	urls := make([]model.URL, len(originalURLs))
 	for i, originalURL := range originalURLs {
 		urls[i] = model.URL{
-			ShortURL:    shortURLs[i],
+			ShortURL:    uniqueShortURLs[i],
 			OriginalURL: originalURL,
 		}
 	}
@@ -65,13 +65,13 @@ func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([
 	if err := s.repo.SaveBatch(ctx, urls); err != nil {
 		return nil, err
 	}
-	return shortURLs, nil
+	return uniqueShortURLs, nil
 }
 
 // алгоритм генерации от ИИ
 const codeAlphabet = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
 
-func GenerateStrings(length, count int) ([]string, error) {
+func GenerateUniqueStrings(length, count int) ([]string, error) {
 	if length <= 0 {
 		return nil, errors.New("length must be > 0")
 	}

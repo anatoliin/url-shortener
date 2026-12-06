@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -71,4 +72,93 @@ func TestURLMemoryRepository(t *testing.T) {
 			require.Equal(t, tt.wantURL, got)
 		})
 	}
+}
+
+func TestURLMemoryRepository_SaveBatch(t *testing.T) {
+	tests := []struct {
+		name        string
+		initialData map[string]string
+		urls        []model.URL
+		wantErr     error
+		wantStorage map[string]string
+	}{
+		{
+			name: "saves batch",
+			urls: []model.URL{
+				{ShortURL: "first", OriginalURL: "https://example.com/first"},
+				{ShortURL: "second", OriginalURL: "https://example.com/second"},
+			},
+			wantStorage: map[string]string{
+				"first":  "https://example.com/first",
+				"second": "https://example.com/second",
+			},
+		},
+		{
+			name:        "rejects original URL already in storage",
+			initialData: map[string]string{"existing": "https://example.com/existing"},
+			urls: []model.URL{
+				{ShortURL: "new", OriginalURL: "https://example.com/existing"},
+			},
+			wantErr:     model.ErrURLAlreadyExists,
+			wantStorage: map[string]string{"existing": "https://example.com/existing"},
+		},
+		{
+			name: "rejects duplicate original URLs in batch atomically",
+			urls: []model.URL{
+				{ShortURL: "first", OriginalURL: "https://example.com/same"},
+				{ShortURL: "second", OriginalURL: "https://example.com/same"},
+			},
+			wantErr:     model.ErrURLAlreadyExists,
+			wantStorage: map[string]string{},
+		},
+		{
+			name:        "rejects short URL already in storage",
+			initialData: map[string]string{"existing": "https://example.com/existing"},
+			urls: []model.URL{
+				{ShortURL: "existing", OriginalURL: "https://example.com/new"},
+			},
+			wantErr:     ErrCollision,
+			wantStorage: map[string]string{"existing": "https://example.com/existing"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			storage := make(map[string]string, len(tt.initialData))
+			for key, value := range tt.initialData {
+				storage[key] = value
+			}
+			repo := NewURLMemoryRepository(storage)
+
+			err := repo.SaveBatch(context.Background(), tt.urls)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantStorage, storage)
+			if tt.wantErr == nil {
+				for _, item := range tt.urls {
+					shortURL, err := repo.FindShortURLByOriginalURL(context.Background(), item.OriginalURL)
+					require.NoError(t, err)
+					require.Equal(t, item.ShortURL, shortURL)
+				}
+			}
+		})
+	}
+}
+
+func TestURLMemoryRepository_FindShortURLByOriginalURL(t *testing.T) {
+	repo := NewURLMemoryRepository(map[string]string{"existing": "https://example.com"})
+
+	shortURL, err := repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
+
+	require.NoError(t, err)
+	require.Equal(t, "existing", shortURL)
+
+	require.NoError(t, repo.Save(context.Background(), "new", "https://new.example"))
+	shortURL, err = repo.FindShortURLByOriginalURL(context.Background(), "https://new.example")
+	require.NoError(t, err)
+	require.Equal(t, "new", shortURL)
 }

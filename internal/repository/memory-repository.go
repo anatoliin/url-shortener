@@ -8,12 +8,20 @@ import (
 )
 
 type URLMemoryRepository struct {
-	mu      sync.RWMutex
-	storage map[string]string
+	mu              sync.RWMutex
+	storage         map[string]string
+	originalToShort map[string]string
 }
 
 func NewURLMemoryRepository(storage map[string]string) *URLMemoryRepository {
-	return &URLMemoryRepository{storage: storage}
+	originalToShort := make(map[string]string, len(storage))
+	for shortURL, originalURL := range storage {
+		originalToShort[originalURL] = shortURL
+	}
+	return &URLMemoryRepository{
+		storage:         storage,
+		originalToShort: originalToShort,
+	}
 }
 
 func (h *URLMemoryRepository) Ping(_ context.Context) error {
@@ -32,10 +40,8 @@ func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, 
 func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, originalURL string) (string, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for shortURL, storedURL := range h.storage {
-		if storedURL == originalURL {
-			return shortURL, nil
-		}
+	if shortURL, ok := h.originalToShort[originalURL]; ok {
+		return shortURL, nil
 	}
 	return "", ErrNotFound
 }
@@ -50,12 +56,11 @@ func (h *URLMemoryRepository) saveLocked(id, url string) error {
 	if _, exists := h.storage[id]; exists {
 		return ErrCollision
 	}
-	for _, existingURL := range h.storage {
-		if existingURL == url {
-			return model.ErrURLAlreadyExists
-		}
+	if _, exists := h.originalToShort[url]; exists {
+		return model.ErrURLAlreadyExists
 	}
 	h.storage[id] = url
+	h.originalToShort[url] = id
 	return nil
 }
 
@@ -67,14 +72,16 @@ func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) err
 }
 
 func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
+	if len(urls) == 0 {
+		return nil
+	}
+
 	for _, item := range urls {
 		if _, exists := h.storage[item.ShortURL]; exists {
 			return ErrCollision
 		}
-		for _, existingURL := range h.storage {
-			if existingURL == item.OriginalURL {
-				return model.ErrURLAlreadyExists
-			}
+		if _, exists := h.originalToShort[item.OriginalURL]; exists {
+			return model.ErrURLAlreadyExists
 		}
 	}
 
@@ -88,6 +95,14 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 
 	for _, item := range urls {
 		h.storage[item.ShortURL] = item.OriginalURL
+		h.originalToShort[item.OriginalURL] = item.ShortURL
 	}
 	return nil
+}
+
+func (h *URLMemoryRepository) deleteLocked(shortURL, originalURL string) {
+	delete(h.storage, shortURL)
+	if h.originalToShort[originalURL] == shortURL {
+		delete(h.originalToShort, originalURL)
+	}
 }

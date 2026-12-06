@@ -54,7 +54,7 @@ func (h *URLFileRepository) Save(_ context.Context, id, url string) error {
 	}
 
 	if err := h.writeStorageLocked(); err != nil {
-		delete(h.URLMemoryRepository.storage, id)
+		h.URLMemoryRepository.deleteLocked(id, url)
 		return err
 	}
 	return nil
@@ -69,7 +69,7 @@ func (h *URLFileRepository) SaveBatch(_ context.Context, urls []model.URL) error
 	}
 	if err := h.writeStorageLocked(); err != nil {
 		for _, item := range urls {
-			delete(h.URLMemoryRepository.storage, item.ShortURL)
+			h.URLMemoryRepository.deleteLocked(item.ShortURL, item.OriginalURL)
 		}
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -116,4 +117,21 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestURLFileRepository_SaveBatchPersistenceFailureRollsBackIndex(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "urls.json")
+	repo, err := NewURLFileRepository(filename)
+	require.NoError(t, err)
+	repo.filename = t.TempDir()
+
+	err = repo.SaveBatch(context.Background(), []model.URL{
+		{ShortURL: "short", OriginalURL: "https://example.com"},
+	})
+
+	require.Error(t, err)
+	_, err = repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = repo.FindByID(context.Background(), "short")
+	require.ErrorIs(t, err, ErrNotFound)
 }

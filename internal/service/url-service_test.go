@@ -43,7 +43,7 @@ func TestGenerateString(t *testing.T) {
 			count  = 100
 		)
 
-		generated, err := GenerateStrings(length, count)
+		generated, err := GenerateUniqueStrings(length, count)
 
 		require.NoError(t, err)
 		require.Len(t, generated, count)
@@ -56,13 +56,13 @@ func TestGenerateString(t *testing.T) {
 	})
 
 	t.Run("rejects count larger than unique strings", func(t *testing.T) {
-		_, err := GenerateStrings(1, len(codeAlphabet)+1)
+		_, err := GenerateUniqueStrings(1, len(codeAlphabet)+1)
 
 		require.Error(t, err)
 	})
 
 	t.Run("generates no strings for zero count", func(t *testing.T) {
-		generated, err := GenerateStrings(8, 0)
+		generated, err := GenerateUniqueStrings(8, 0)
 
 		require.NoError(t, err)
 		require.Empty(t, generated)
