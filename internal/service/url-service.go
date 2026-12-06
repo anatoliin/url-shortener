@@ -13,6 +13,8 @@ type URLService struct {
 	repo model.URLRepository
 }
 
+const maxShortURLAttempts = 3
+
 var ErrURLAlreadyExists = model.ErrURLAlreadyExists
 
 func NewURLService(repo model.URLRepository) *URLService {
@@ -20,7 +22,7 @@ func NewURLService(repo model.URLRepository) *URLService {
 }
 
 func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (string, error) {
-	for range 10 {
+	for range maxShortURLAttempts {
 		shortURLs, err := GenerateUniqueStrings(8, 1)
 		if err != nil {
 			return "", err
@@ -49,23 +51,29 @@ func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (s
 }
 
 func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([]string, error) {
-	uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))
-	if err != nil {
-		return nil, err
-	}
+	for range maxShortURLAttempts {
+		uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))
+		if err != nil {
+			return nil, err
+		}
 
-	urls := make([]model.URL, len(originalURLs))
-	for i, originalURL := range originalURLs {
-		urls[i] = model.URL{
-			ShortURL:    uniqueShortURLs[i],
-			OriginalURL: originalURL,
+		urls := make([]model.URL, len(originalURLs))
+		for i, originalURL := range originalURLs {
+			urls[i] = model.URL{
+				ShortURL:    uniqueShortURLs[i],
+				OriginalURL: originalURL,
+			}
+		}
+
+		err = s.repo.SaveBatch(ctx, urls)
+		if err == nil {
+			return uniqueShortURLs, nil
+		}
+		if !errors.Is(err, model.ErrCollision) {
+			return nil, err
 		}
 	}
-
-	if err := s.repo.SaveBatch(ctx, urls); err != nil {
-		return nil, err
-	}
-	return uniqueShortURLs, nil
+	return nil, ErrInternal
 }
 
 // алгоритм генерации от ИИ

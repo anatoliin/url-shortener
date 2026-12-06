@@ -2,11 +2,27 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/stretchr/testify/require"
 )
+
+type batchRetryRepository struct {
+	model.URLRepository
+	errors []error
+	calls  int
+}
+
+func (r *batchRetryRepository) SaveBatch(ctx context.Context, urls []model.URL) error {
+	r.calls++
+	if r.calls <= len(r.errors) && r.errors[r.calls-1] != nil {
+		return r.errors[r.calls-1]
+	}
+	return r.URLRepository.SaveBatch(ctx, urls)
+}
 
 func TestURLService_GetShortURLs(t *testing.T) {
 	service := NewURLService(repository.NewURLMemoryRepository(make(map[string]string)))
@@ -25,6 +41,59 @@ func TestURLService_GetShortURLs(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, originalURLs[i], gotOriginalURL)
 	}
+}
+
+func TestURLService_GetShortURLsRetriesCollisions(t *testing.T) {
+	repo := &batchRetryRepository{
+		URLRepository: repository.NewURLMemoryRepository(make(map[string]string)),
+		errors:        []error{model.ErrCollision},
+	}
+	service := NewURLService(repo)
+
+	shortURLs, err := service.GetShortURLs(context.Background(), []string{
+		"https://example.com/one",
+		"https://example.com/two",
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, 2, repo.calls)
+	require.Len(t, shortURLs, 2)
+	for _, shortURL := range shortURLs {
+		_, err := service.GetOriginalURL(context.Background(), shortURL)
+		require.NoError(t, err)
+	}
+}
+
+func TestURLService_GetShortURLsStopsAfterMaxAttempts(t *testing.T) {
+	repo := &batchRetryRepository{
+		URLRepository: repository.NewURLMemoryRepository(make(map[string]string)),
+		errors:        make([]error, maxShortURLAttempts),
+	}
+	for i := range repo.errors {
+		repo.errors[i] = model.ErrCollision
+	}
+	service := NewURLService(repo)
+
+	shortURLs, err := service.GetShortURLs(context.Background(), []string{"https://example.com"})
+
+	require.ErrorIs(t, err, ErrInternal)
+	require.Empty(t, shortURLs)
+	require.Equal(t, maxShortURLAttempts, repo.calls)
+}
+
+func TestURLService_GetShortURLsDoesNotRetryOtherErrors(t *testing.T) {
+	saveErr := errors.New("storage unavailable")
+	repo := &batchRetryRepository{
+		URLRepository: repository.NewURLMemoryRepository(make(map[string]string)),
+		errors:        []error{saveErr},
+	}
+	service := NewURLService(repo)
+
+	shortURLs, err := service.GetShortURLs(context.Background(), []string{"https://example.com"})
+
+	require.ErrorIs(t, err, saveErr)
+	require.Empty(t, shortURLs)
+	require.Equal(t, 1, repo.calls)
 }
 
 func TestURLService_GetShortURLsEmpty(t *testing.T) {
