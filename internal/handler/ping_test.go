@@ -34,7 +34,7 @@ func TestPingHandler_ServeHTTP(t *testing.T) {
 			name:       "failed ping",
 			pingErr:    errors.New("database unavailable"),
 			wantStatus: http.StatusInternalServerError,
-			wantBody:   "database unavailable\n",
+			wantBody:   "Internal Server Error\n",
 		},
 	}
 
