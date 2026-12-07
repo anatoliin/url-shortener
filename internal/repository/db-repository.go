@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/anatoliin/url-shortener/internal/model"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -64,7 +65,7 @@ func (h *URLDbRepository) Save(ctx context.Context, id, url string) error {
 
 func mapSaveError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
 		if pgErr.ConstraintName == "urls_url_unique" {
 			return model.ErrURLAlreadyExists
 		}

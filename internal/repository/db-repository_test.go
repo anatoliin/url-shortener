@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/anatoliin/url-shortener/internal/model"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -166,7 +167,7 @@ func TestURLDbRepository_Save(t *testing.T) {
 		{
 			name: "duplicate short URL",
 			execErr: &pgconn.PgError{
-				Code:           "23505",
+				Code:           pgerrcode.UniqueViolation,
 				ConstraintName: "urls_short_url_unique",
 			},
 			wantErr: model.ErrCollision,
@@ -174,7 +175,7 @@ func TestURLDbRepository_Save(t *testing.T) {
 		{
 			name: "duplicate original URL",
 			execErr: &pgconn.PgError{
-				Code:           "23505",
+				Code:           pgerrcode.UniqueViolation,
 				ConstraintName: "urls_url_unique",
 			},
 			wantErr: model.ErrURLAlreadyExists,
@@ -228,7 +229,7 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 	})
 
 	t.Run("returns batch execution failure", func(t *testing.T) {
-		execErr := &pgconn.PgError{Code: "23505"}
+		execErr := &pgconn.PgError{Code: pgerrcode.UniqueViolation}
 		conn := &mockDBConnection{execErr: execErr}
 		repo := NewURLDbRepository(conn)
 
