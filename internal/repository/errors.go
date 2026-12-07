@@ -5,6 +5,5 @@ import (
 )
 
 var (
-	ErrNotFound  = errors.New("url not found")
-	ErrCollision = errors.New("code collision")
+	ErrNotFound = errors.New("url not found")
 )

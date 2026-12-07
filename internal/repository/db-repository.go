@@ -68,7 +68,7 @@ func mapSaveError(err error) error {
 		if pgErr.ConstraintName == "urls_url_unique" {
 			return model.ErrURLAlreadyExists
 		}
-		return ErrCollision
+		return model.ErrCollision
 	}
 	return err
 }

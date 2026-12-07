@@ -54,7 +54,7 @@ func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
 
 func (h *URLMemoryRepository) saveLocked(id, url string) error {
 	if _, exists := h.storage[id]; exists {
-		return ErrCollision
+		return model.ErrCollision
 	}
 	if _, exists := h.originalToShort[url]; exists {
 		return model.ErrURLAlreadyExists
@@ -78,7 +78,7 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 
 	for _, item := range urls {
 		if _, exists := h.storage[item.ShortURL]; exists {
-			return ErrCollision
+			return model.ErrCollision
 		}
 		if _, exists := h.originalToShort[item.OriginalURL]; exists {
 			return model.ErrURLAlreadyExists

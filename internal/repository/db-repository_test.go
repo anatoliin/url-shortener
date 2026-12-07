@@ -169,7 +169,7 @@ func TestURLDbRepository_Save(t *testing.T) {
 				Code:           "23505",
 				ConstraintName: "urls_short_url_unique",
 			},
-			wantErr: ErrCollision,
+			wantErr: model.ErrCollision,
 		},
 		{
 			name: "duplicate original URL",
@@ -234,7 +234,7 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 
 		err := repo.SaveBatch(context.Background(), urls)
 
-		require.ErrorIs(t, err, ErrCollision)
+		require.ErrorIs(t, err, model.ErrCollision)
 		require.Equal(t, 1, conn.batchCalls)
 		require.Equal(t, 1, conn.batchResults.execCalls)
 		require.True(t, conn.batchResults.closed)

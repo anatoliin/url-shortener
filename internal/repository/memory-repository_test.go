@@ -46,7 +46,7 @@ func TestURLMemoryRepository(t *testing.T) {
 			url:         "https://other.example",
 			save:        true,
 			wantURL:     "https://example.com",
-			wantSaveErr: ErrCollision,
+			wantSaveErr: model.ErrCollision,
 		},
 	}
 
@@ -117,7 +117,7 @@ func TestURLMemoryRepository_SaveBatch(t *testing.T) {
 			urls: []model.URL{
 				{ShortURL: "existing", OriginalURL: "https://example.com/new"},
 			},
-			wantErr:     ErrCollision,
+			wantErr:     model.ErrCollision,
 			wantStorage: map[string]string{"existing": "https://example.com/existing"},
 		},
 	}
