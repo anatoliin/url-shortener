@@ -1,19 +1,34 @@
 package repository
 
 import (
+	"context"
 	"sync"
+
+	"github.com/anatoliin/url-shortener/internal/model"
 )
 
 type URLMemoryRepository struct {
-	mu      sync.RWMutex
-	storage map[string]string
+	mu              sync.RWMutex
+	storage         map[string]string
+	originalToShort map[string]string
 }
 
 func NewURLMemoryRepository(storage map[string]string) *URLMemoryRepository {
-	return &URLMemoryRepository{storage: storage}
+	originalToShort := make(map[string]string, len(storage))
+	for shortURL, originalURL := range storage {
+		originalToShort[originalURL] = shortURL
+	}
+	return &URLMemoryRepository{
+		storage:         storage,
+		originalToShort: originalToShort,
+	}
 }
 
-func (h *URLMemoryRepository) FindByID(id string) (string, error) {
+func (h *URLMemoryRepository) Ping(_ context.Context) error {
+	return nil
+}
+
+func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if val, ok := h.storage[id]; ok {
@@ -22,12 +37,72 @@ func (h *URLMemoryRepository) FindByID(id string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (h *URLMemoryRepository) Save(id, url string) error {
+func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, originalURL string) (string, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if shortURL, ok := h.originalToShort[originalURL]; ok {
+		return shortURL, nil
+	}
+	return "", ErrNotFound
+}
+
+func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.saveLocked(id, url)
+}
+
+func (h *URLMemoryRepository) saveLocked(id, url string) error {
 	if _, exists := h.storage[id]; exists {
-		return ErrCollision
+		return model.ErrCollision
+	}
+	if _, exists := h.originalToShort[url]; exists {
+		return model.ErrURLAlreadyExists
 	}
 	h.storage[id] = url
+	h.originalToShort[url] = id
 	return nil
+}
+
+func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.saveBatchLocked(urls)
+}
+
+func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
+	if len(urls) == 0 {
+		return nil
+	}
+
+	for _, item := range urls {
+		if _, exists := h.storage[item.ShortURL]; exists {
+			return model.ErrCollision
+		}
+		if _, exists := h.originalToShort[item.OriginalURL]; exists {
+			return model.ErrURLAlreadyExists
+		}
+	}
+
+	batchURLs := make(map[string]struct{}, len(urls))
+	for _, item := range urls {
+		if _, exists := batchURLs[item.OriginalURL]; exists {
+			return model.ErrURLAlreadyExists
+		}
+		batchURLs[item.OriginalURL] = struct{}{}
+	}
+
+	for _, item := range urls {
+		h.storage[item.ShortURL] = item.OriginalURL
+		h.originalToShort[item.OriginalURL] = item.ShortURL
+	}
+	return nil
+}
+
+func (h *URLMemoryRepository) deleteLocked(shortURL, originalURL string) {
+	delete(h.storage, shortURL)
+	if h.originalToShort[originalURL] == shortURL {
+		delete(h.originalToShort, originalURL)
+	}
 }

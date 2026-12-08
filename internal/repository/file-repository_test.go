@@ -1,11 +1,13 @@
 package repository
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -40,7 +42,7 @@ func TestNewURLFileRepository(t *testing.T) {
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
 
-			got, err := repo.FindByID(tt.id)
+			got, err := repo.FindByID(context.Background(), tt.id)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				return
@@ -91,7 +93,7 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
-			require.NoError(t, repo.Save(tt.id, tt.originalURL))
+			require.NoError(t, repo.Save(context.Background(), tt.id, tt.originalURL))
 
 			data, err := os.ReadFile(filename)
 			require.NoError(t, err)
@@ -109,10 +111,27 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 			reopened, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
 			for id, wantURL := range tt.wantURLs {
-				got, err := reopened.FindByID(id)
+				got, err := reopened.FindByID(context.Background(), id)
 				require.NoError(t, err)
 				require.Equal(t, wantURL, got)
 			}
 		})
 	}
+}
+
+func TestURLFileRepository_SaveBatchPersistenceFailureRollsBackIndex(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "urls.json")
+	repo, err := NewURLFileRepository(filename)
+	require.NoError(t, err)
+	repo.filename = t.TempDir()
+
+	err = repo.SaveBatch(context.Background(), []model.URL{
+		{ShortURL: "short", OriginalURL: "https://example.com"},
+	})
+
+	require.Error(t, err)
+	_, err = repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = repo.FindByID(context.Background(), "short")
+	require.ErrorIs(t, err, ErrNotFound)
 }

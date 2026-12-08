@@ -1,5 +1,15 @@
 package model
 
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrCollision        = errors.New("code collision")
+	ErrURLAlreadyExists = errors.New("url already exists")
+)
+
 type URL struct {
 	ID          string `json:"uuid"`
 	ShortURL    string `json:"short_url"`
@@ -7,6 +17,9 @@ type URL struct {
 }
 
 type URLRepository interface {
-	FindByID(id string) (string, error)
-	Save(id, url string) error
+	FindByID(ctx context.Context, id string) (string, error)
+	FindShortURLByOriginalURL(ctx context.Context, originalURL string) (string, error)
+	Save(ctx context.Context, id, url string) error
+	SaveBatch(ctx context.Context, urls []URL) error
+	Ping(ctx context.Context) error
 }

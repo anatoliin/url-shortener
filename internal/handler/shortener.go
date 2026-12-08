@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,11 +9,13 @@ import (
 	"net/url"
 
 	"github.com/anatoliin/url-shortener/internal/service"
+	"github.com/rs/zerolog"
 )
 
 type URLShortenHandler struct {
 	urlService  *service.URLService
 	redirectURL *url.URL
+	logger      zerolog.Logger
 }
 
 type ShortenRequest struct {
@@ -23,20 +26,23 @@ type ShortenResponse struct {
 	Result string `json:"result"`
 }
 
-func NewURLShortenHandle(service *service.URLService, redirectAddress *url.URL) *URLShortenHandler {
-	return &URLShortenHandler{service, redirectAddress}
+func NewURLShortenHandler(service *service.URLService, redirectAddress *url.URL, logger zerolog.Logger) *URLShortenHandler {
+	return &URLShortenHandler{service, redirectAddress, logger}
 }
 
 const maxBodySize = 2048
 
-func shortenURL(urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
+func shortenURL(context context.Context, urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return "", ErrInvalidURL
 	}
 
-	shortURL, err := urlService.GetShortURL(rawURL)
+	shortURL, err := urlService.GetShortURL(context, rawURL)
 	if err != nil {
+		if errors.Is(err, service.ErrURLAlreadyExists) && shortURL != "" {
+			return redirectURL.JoinPath(shortURL).String(), err
+		}
 		return "", err
 	}
 
@@ -55,11 +61,22 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := shortenURL(h.urlService, h.redirectURL, req.URL)
+	result, err := shortenURL(r.Context(), h.urlService, h.redirectURL, req.URL)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)
+		} else if errors.Is(err, service.ErrURLAlreadyExists) {
+			resp, marshalErr := json.Marshal(ShortenResponse{Result: result})
+			if marshalErr != nil {
+				h.logger.Error().Err(marshalErr).Msg("error encoding conflict response")
+				http.Error(w, "", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write(resp)
 		} else {
+			h.logger.Error().Err(err).Msg("error shortening URL")
 			http.Error(w, "", http.StatusInternalServerError)
 		}
 		return
@@ -71,6 +88,7 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := json.Marshal(respObject)
 	if err != nil {
+		h.logger.Error().Err(err).Msg("error encoding shorten response")
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
