@@ -31,7 +31,7 @@ func TestURLService_GetShortURLs(t *testing.T) {
 		"https://example.com/two",
 	}
 
-	shortURLs, err := service.GetShortURLs(context.Background(), originalURLs)
+	shortURLs, err := service.GetShortURLs(context.Background(), "user-123", originalURLs)
 
 	require.NoError(t, err)
 	require.Len(t, shortURLs, len(originalURLs))
@@ -50,7 +50,7 @@ func TestURLService_GetShortURLsRetriesCollisions(t *testing.T) {
 	}
 	service := NewURLService(repo)
 
-	shortURLs, err := service.GetShortURLs(context.Background(), []string{
+	shortURLs, err := service.GetShortURLs(context.Background(), "user-123", []string{
 		"https://example.com/one",
 		"https://example.com/two",
 	})
@@ -74,7 +74,7 @@ func TestURLService_GetShortURLsStopsAfterMaxAttempts(t *testing.T) {
 	}
 	service := NewURLService(repo)
 
-	shortURLs, err := service.GetShortURLs(context.Background(), []string{"https://example.com"})
+	shortURLs, err := service.GetShortURLs(context.Background(), "user-123", []string{"https://example.com"})
 
 	require.ErrorIs(t, err, ErrInternal)
 	require.Empty(t, shortURLs)
@@ -89,7 +89,7 @@ func TestURLService_GetShortURLsDoesNotRetryOtherErrors(t *testing.T) {
 	}
 	service := NewURLService(repo)
 
-	shortURLs, err := service.GetShortURLs(context.Background(), []string{"https://example.com"})
+	shortURLs, err := service.GetShortURLs(context.Background(), "user-123", []string{"https://example.com"})
 
 	require.ErrorIs(t, err, saveErr)
 	require.Empty(t, shortURLs)
@@ -99,7 +99,7 @@ func TestURLService_GetShortURLsDoesNotRetryOtherErrors(t *testing.T) {
 func TestURLService_GetShortURLsEmpty(t *testing.T) {
 	service := NewURLService(repository.NewURLMemoryRepository(make(map[string]string)))
 
-	shortURLs, err := service.GetShortURLs(context.Background(), nil)
+	shortURLs, err := service.GetShortURLs(context.Background(), "user-123", nil)
 
 	require.NoError(t, err)
 	require.Empty(t, shortURLs)
@@ -146,7 +146,7 @@ func TestURLService_GetShortURLReturnsExistingCodeOnConflict(t *testing.T) {
 	repo := repository.NewURLMemoryRepository(map[string]string{existingID: originalURL})
 	urlService := NewURLService(repo)
 
-	shortURL, err := urlService.GetShortURL(context.Background(), originalURL)
+	shortURL, err := urlService.GetShortURL(context.Background(), "", originalURL)
 
 	require.ErrorIs(t, err, ErrURLAlreadyExists)
 	require.Equal(t, existingID, shortURL)

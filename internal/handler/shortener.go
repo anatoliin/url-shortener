@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/anatoliin/url-shortener/internal/auth"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/rs/zerolog"
 )
@@ -32,13 +33,13 @@ func NewURLShortenHandler(service *service.URLService, redirectAddress *url.URL,
 
 const maxBodySize = 2048
 
-func shortenURL(context context.Context, urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
+func shortenURL(context context.Context, userID string, urlService *service.URLService, redirectURL *url.URL, rawURL string) (string, error) {
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return "", ErrInvalidURL
 	}
 
-	shortURL, err := urlService.GetShortURL(context, rawURL)
+	shortURL, err := urlService.GetShortURL(context, userID, rawURL)
 	if err != nil {
 		if errors.Is(err, service.ErrURLAlreadyExists) && shortURL != "" {
 			return redirectURL.JoinPath(shortURL).String(), err
@@ -61,7 +62,8 @@ func (h *URLShortenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := shortenURL(r.Context(), h.urlService, h.redirectURL, req.URL)
+	userID, _ := auth.UserID(r.Context())
+	result, err := shortenURL(r.Context(), userID, h.urlService, h.redirectURL, req.URL)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"net/http"
 	"os"
 
@@ -31,7 +32,15 @@ func main() {
 		logger.Fatal().Err(err).Msg("unable to create repository")
 	}
 
-	r, err := router.NewRouter(options.RedirectPrefix.URL(), repo, logger)
+	jwtSecret := []byte(options.JWTSecret)
+	if len(jwtSecret) == 0 {
+		jwtSecret = make([]byte, 32)
+		if _, err := rand.Read(jwtSecret); err != nil {
+			logger.Fatal().Err(err).Msg("unable to generate JWT secret")
+		}
+	}
+
+	r, err := router.NewRouter(options.RedirectPrefix.URL(), repo, logger, jwtSecret)
 	if err != nil {
 		logger.Fatal().Err(err).Msg("unable to create router")
 	}

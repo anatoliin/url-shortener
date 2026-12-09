@@ -55,7 +55,7 @@ func TestURLMemoryRepository(t *testing.T) {
 			repo := NewURLMemoryRepository(tt.initialData)
 
 			if tt.save {
-				err := repo.Save(context.Background(), tt.id, tt.url)
+				err := repo.Save(context.Background(), "", tt.id, tt.url)
 				if tt.wantSaveErr != nil {
 					require.ErrorIs(t, err, tt.wantSaveErr)
 				} else {
@@ -157,8 +157,37 @@ func TestURLMemoryRepository_FindShortURLByOriginalURL(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "existing", shortURL)
 
-	require.NoError(t, repo.Save(context.Background(), "new", "https://new.example"))
+	require.NoError(t, repo.Save(context.Background(), "", "new", "https://new.example"))
 	shortURL, err = repo.FindShortURLByOriginalURL(context.Background(), "https://new.example")
 	require.NoError(t, err)
 	require.Equal(t, "new", shortURL)
+}
+
+func TestURLMemoryRepository_StoresUserID(t *testing.T) {
+	repo := NewURLMemoryRepository(make(map[string]string))
+
+	require.NoError(t, repo.Save(context.Background(), "user-123", "single", "https://single.example"))
+	require.NoError(t, repo.SaveBatch(context.Background(), []model.URL{
+		{UserID: "user-456", ShortURL: "batch", OriginalURL: "https://batch.example"},
+	}))
+
+	require.Equal(t, "user-123", repo.userIDs["single"])
+	require.Equal(t, "user-456", repo.userIDs["batch"])
+}
+
+func TestURLMemoryRepository_FindByUserID(t *testing.T) {
+	repo := NewURLMemoryRepository(make(map[string]string))
+	require.NoError(t, repo.Save(context.Background(), "user-123", "first", "https://first.example"))
+	require.NoError(t, repo.Save(context.Background(), "user-456", "other", "https://other.example"))
+	require.NoError(t, repo.SaveBatch(context.Background(), []model.URL{
+		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
+	}))
+
+	urls, err := repo.FindByUserID(context.Background(), "user-123")
+
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.URL{
+		{UserID: "user-123", ShortURL: "first", OriginalURL: "https://first.example"},
+		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
+	}, urls)
 }

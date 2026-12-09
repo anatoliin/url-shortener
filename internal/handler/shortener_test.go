@@ -6,9 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/anatoliin/url-shortener/internal/auth"
+	"github.com/anatoliin/url-shortener/internal/model"
 	"github.com/anatoliin/url-shortener/internal/repository"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/go-chi/chi/v5"
@@ -146,7 +150,7 @@ func TestURLShortenHandler_ServeHTTP(t *testing.T) {
 func TestURLShortenHandler_ReturnsConflictForExistingURL(t *testing.T) {
 	const originalURL = "https://example.com/already-shortened"
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
+	require.NoError(t, repo.Save(context.Background(), "", "existing", originalURL))
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
 	handler := NewURLShortenHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
@@ -158,4 +162,33 @@ func TestURLShortenHandler_ReturnsConflictForExistingURL(t *testing.T) {
 	require.Equal(t, http.StatusConflict, response.Code)
 	require.JSONEq(t, `{"result":"https://short.example/existing"}`, response.Body.String())
 	require.Equal(t, "application/json", response.Header().Get("Content-Type"))
+}
+
+func TestURLShortenHandler_PersistsAuthenticatedUserID(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "urls.json")
+	repo, err := repository.NewURLFileRepository(filename)
+	require.NoError(t, err)
+	redirectURL, err := url.Parse("https://short.example")
+	require.NoError(t, err)
+	middleware, err := auth.NewJWTMiddleware([]byte("0123456789abcdef0123456789abcdef"))
+	require.NoError(t, err)
+
+	var requestUserID string
+	shortenHandler := NewURLShortenHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
+	handler := middleware.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestUserID, _ = auth.UserID(r.Context())
+		shortenHandler.ServeHTTP(w, r)
+	}))
+	request := httptest.NewRequest(http.MethodPost, "/api/shorten", strings.NewReader(`{"url":"https://example.com"}`))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusCreated, response.Code)
+	require.NotEmpty(t, requestUserID)
+	data, err := os.ReadFile(filename)
+	require.NoError(t, err)
+	var records []model.URL
+	require.NoError(t, json.Unmarshal(data, &records))
+	require.Len(t, records, 1)
+	require.Equal(t, requestUserID, records[0].UserID)
 }
