@@ -174,3 +174,20 @@ func TestURLMemoryRepository_StoresUserID(t *testing.T) {
 	require.Equal(t, "user-123", repo.userIDs["single"])
 	require.Equal(t, "user-456", repo.userIDs["batch"])
 }
+
+func TestURLMemoryRepository_FindByUserID(t *testing.T) {
+	repo := NewURLMemoryRepository(make(map[string]string))
+	require.NoError(t, repo.Save(context.Background(), "user-123", "first", "https://first.example"))
+	require.NoError(t, repo.Save(context.Background(), "user-456", "other", "https://other.example"))
+	require.NoError(t, repo.SaveBatch(context.Background(), []model.URL{
+		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
+	}))
+
+	urls, err := repo.FindByUserID(context.Background(), "user-123")
+
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.URL{
+		{UserID: "user-123", ShortURL: "first", OriginalURL: "https://first.example"},
+		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
+	}, urls)
+}

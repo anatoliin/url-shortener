@@ -50,6 +50,10 @@ func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (s
 	return s.repo.FindByID(context, shortURL)
 }
 
+func (s *URLService) GetUserURLs(ctx context.Context, userID string) ([]model.URL, error) {
+	return s.repo.FindByUserID(ctx, userID)
+}
+
 func (s *URLService) GetShortURLs(ctx context.Context, userID string, originalURLs []string) ([]string, error) {
 	for range maxShortURLAttempts {
 		uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))

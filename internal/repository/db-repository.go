@@ -17,11 +17,13 @@ type URLDbRepository struct {
 const (
 	selectURLStatement      = "SELECT url FROM urls WHERE short_url = $1"
 	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1"
+	selectUserURLsStatement = "SELECT short_url, url FROM urls WHERE user_id = $1"
 	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3)"
 )
 
 type dbConnection interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
 	Ping(ctx context.Context) error
@@ -56,6 +58,28 @@ func (h *URLDbRepository) FindShortURLByOriginalURL(ctx context.Context, origina
 		return "", err
 	}
 	return shortURL, nil
+}
+
+func (h *URLDbRepository) FindByUserID(ctx context.Context, userID string) ([]model.URL, error) {
+	rows, err := h.connection.Query(ctx, selectUserURLsStatement, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	urls := make([]model.URL, 0)
+	for rows.Next() {
+		var item model.URL
+		item.UserID = userID
+		if err := rows.Scan(&item.ShortURL, &item.OriginalURL); err != nil {
+			return nil, err
+		}
+		urls = append(urls, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return urls, nil
 }
 
 func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) error {

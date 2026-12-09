@@ -146,6 +146,10 @@ func (r failingBatchRepository) FindShortURLByOriginalURL(context.Context, strin
 	return "", r.err
 }
 
+func (r failingBatchRepository) FindByUserID(context.Context, string) ([]model.URL, error) {
+	return nil, r.err
+}
+
 func (r failingBatchRepository) Save(context.Context, string, string, string) error {
 	return r.err
 }

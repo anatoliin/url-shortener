@@ -18,6 +18,8 @@ type mockDBConnection struct {
 	execErr      error
 	execSQL      string
 	execArgs     []any
+	rows         pgx.Rows
+	queryErr     error
 	querySQL     string
 	queryArgs    []any
 	closeErr     error
@@ -31,6 +33,12 @@ func (m *mockDBConnection) QueryRow(_ context.Context, sql string, args ...any) 
 	m.querySQL = sql
 	m.queryArgs = args
 	return m.row
+}
+
+func (m *mockDBConnection) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	m.querySQL = sql
+	m.queryArgs = args
+	return m.rows, m.queryErr
 }
 
 func (m *mockDBConnection) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -83,6 +91,45 @@ func (m *mockBatchResults) Tx() pgx.Tx {
 type mockRow struct {
 	value string
 	err   error
+}
+
+type mockDBRows struct {
+	pgx.Rows
+	values [][]string
+	index  int
+	err    error
+	closed bool
+}
+
+func (r *mockDBRows) Next() bool {
+	if r.index >= len(r.values) {
+		return false
+	}
+	r.index++
+	return true
+}
+
+func (r *mockDBRows) Scan(dest ...any) error {
+	values := r.values[r.index-1]
+	if len(dest) != len(values) {
+		return errors.New("unexpected scan arguments")
+	}
+	for i, value := range values {
+		target, ok := dest[i].(*string)
+		if !ok {
+			return errors.New("unexpected scan target")
+		}
+		*target = value
+	}
+	return nil
+}
+
+func (r *mockDBRows) Err() error {
+	return r.err
+}
+
+func (r *mockDBRows) Close() {
+	r.closed = true
 }
 
 func (r mockRow) Scan(dest ...any) error {
@@ -153,6 +200,36 @@ func TestURLDbRepository_FindShortURLByOriginalURL(t *testing.T) {
 	require.Equal(t, "short-code", got)
 	require.Equal(t, selectShortURLStatement, conn.querySQL)
 	require.Equal(t, []any{"https://example.com"}, conn.queryArgs)
+}
+
+func TestURLDbRepository_FindByUserID(t *testing.T) {
+	rows := &mockDBRows{values: [][]string{
+		{"first", "https://example.com/first"},
+		{"second", "https://example.com/second"},
+	}}
+	conn := &mockDBConnection{rows: rows}
+	repo := NewURLDbRepository(conn)
+
+	urls, err := repo.FindByUserID(context.Background(), "user-123")
+
+	require.NoError(t, err)
+	require.Equal(t, selectUserURLsStatement, conn.querySQL)
+	require.Equal(t, []any{"user-123"}, conn.queryArgs)
+	require.Equal(t, []model.URL{
+		{UserID: "user-123", ShortURL: "first", OriginalURL: "https://example.com/first"},
+		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://example.com/second"},
+	}, urls)
+	require.True(t, rows.closed)
+}
+
+func TestURLDbRepository_FindByUserIDReturnsQueryError(t *testing.T) {
+	queryErr := errors.New("database unavailable")
+	repo := NewURLDbRepository(&mockDBConnection{queryErr: queryErr})
+
+	urls, err := repo.FindByUserID(context.Background(), "user-123")
+
+	require.ErrorIs(t, err, queryErr)
+	require.Nil(t, urls)
 }
 
 func TestURLDbRepository_Save(t *testing.T) {

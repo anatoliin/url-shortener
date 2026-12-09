@@ -48,6 +48,23 @@ func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, origi
 	return "", ErrNotFound
 }
 
+func (h *URLMemoryRepository) FindByUserID(_ context.Context, userID string) ([]model.URL, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	urls := make([]model.URL, 0)
+	for shortURL, originalURL := range h.storage {
+		if h.userIDs[shortURL] == userID {
+			urls = append(urls, model.URL{
+				UserID:      userID,
+				ShortURL:    shortURL,
+				OriginalURL: originalURL,
+			})
+		}
+	}
+	return urls, nil
+}
+
 func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

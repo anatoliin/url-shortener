@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
@@ -64,4 +65,31 @@ func TestJWTMiddlewareReplacesInvalidCookie(t *testing.T) {
 
 	require.Len(t, response.Result().Cookies(), 1)
 	require.NotEmpty(t, response.Result().Cookies()[0].Value)
+}
+
+func TestJWTMiddlewareMarksCookieWithoutUserID(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	middleware, err := NewJWTMiddleware([]byte(secret))
+	require.NoError(t, err)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	})
+	tokenString, err := token.SignedString([]byte(secret))
+	require.NoError(t, err)
+
+	var requestUserID string
+	var invalidUserIDCookie bool
+	handler := middleware.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		requestUserID, _ = UserID(r.Context())
+		invalidUserIDCookie = HasInvalidUserIDCookie(r.Context())
+	}))
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(&http.Cookie{Name: CookieName, Value: tokenString})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.NotEmpty(t, requestUserID)
+	require.True(t, invalidUserIDCookie)
+	require.Len(t, response.Result().Cookies(), 1)
 }

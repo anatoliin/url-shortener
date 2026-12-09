@@ -20,6 +20,7 @@ type claims struct {
 }
 
 type userIDContextKey struct{}
+type invalidUserIDCookieContextKey struct{}
 
 type JWTMiddleware struct {
 	secret []byte
@@ -37,11 +38,19 @@ func UserID(ctx context.Context) (string, bool) {
 	return userID, ok
 }
 
+func HasInvalidUserIDCookie(ctx context.Context) bool {
+	invalid, _ := ctx.Value(invalidUserIDCookieContextKey{}).(bool)
+	return invalid
+}
+
 func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, cookieErr := r.Cookie(CookieName)
 		userID := ""
-		if cookie, err := r.Cookie(CookieName); err == nil {
+		invalidUserIDCookie := false
+		if cookieErr == nil {
 			userID = m.userIDFromToken(cookie.Value)
+			invalidUserIDCookie = userID == ""
 		}
 
 		if userID == "" {
@@ -69,6 +78,7 @@ func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), userIDContextKey{}, userID)
+		ctx = context.WithValue(ctx, invalidUserIDCookieContextKey{}, invalidUserIDCookie)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
