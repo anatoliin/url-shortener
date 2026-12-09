@@ -192,7 +192,7 @@ func TestURLDbRepository_Save(t *testing.T) {
 			conn := &mockDBConnection{execErr: tt.execErr}
 			repo := NewURLDbRepository(conn)
 
-			err := repo.Save(context.Background(), "abc123", "https://example.com")
+			err := repo.Save(context.Background(), "user-123", "abc123", "https://example.com")
 
 			if tt.wantErr != nil {
 				require.EqualError(t, err, tt.wantErr.Error())
@@ -200,15 +200,15 @@ func TestURLDbRepository_Save(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, insertURLStatement, conn.execSQL)
-			require.Equal(t, []any{"abc123", "https://example.com"}, conn.execArgs)
+			require.Equal(t, []any{"user-123", "abc123", "https://example.com"}, conn.execArgs)
 		})
 	}
 }
 
 func TestURLDbRepository_SaveBatch(t *testing.T) {
 	urls := []model.URL{
-		{ShortURL: "first", OriginalURL: "https://example.com/first"},
-		{ShortURL: "second", OriginalURL: "https://example.com/second"},
+		{UserID: "user-123", ShortURL: "first", OriginalURL: "https://example.com/first"},
+		{UserID: "user-456", ShortURL: "second", OriginalURL: "https://example.com/second"},
 	}
 
 	t.Run("sends all rows in one batch", func(t *testing.T) {
@@ -224,7 +224,7 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 		require.True(t, conn.batchResults.closed)
 		for i, query := range conn.batch.QueuedQueries {
 			require.Equal(t, insertURLStatement, query.SQL)
-			require.Equal(t, []any{urls[i].ShortURL, urls[i].OriginalURL}, query.Arguments)
+			require.Equal(t, []any{urls[i].UserID, urls[i].ShortURL, urls[i].OriginalURL}, query.Arguments)
 		}
 	})
 

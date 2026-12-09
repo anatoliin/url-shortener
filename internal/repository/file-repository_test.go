@@ -93,18 +93,24 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
-			require.NoError(t, repo.Save(context.Background(), tt.id, tt.originalURL))
+			require.NoError(t, repo.Save(context.Background(), "user-123", tt.id, tt.originalURL))
 
 			data, err := os.ReadFile(filename)
 			require.NoError(t, err)
 			var records []struct {
-				ID string `json:"uuid"`
+				ID          string `json:"uuid"`
+				UserID      string `json:"user_id"`
+				ShortURL    string `json:"short_url"`
+				OriginalURL string `json:"original_url"`
 			}
 			require.NoError(t, json.Unmarshal(data, &records))
 			require.Len(t, records, len(tt.wantRecordID))
 			recordIDs := make([]string, len(records))
 			for i, record := range records {
 				recordIDs[i] = record.ID
+				if record.ShortURL == tt.id {
+					require.Equal(t, "user-123", record.UserID)
+				}
 			}
 			require.ElementsMatch(t, tt.wantRecordID, recordIDs)
 
@@ -115,6 +121,7 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, wantURL, got)
 			}
+			require.Equal(t, "user-123", reopened.userIDs[tt.id])
 		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 type URLMemoryRepository struct {
 	mu              sync.RWMutex
 	storage         map[string]string
+	userIDs         map[string]string
 	originalToShort map[string]string
 }
 
@@ -20,6 +21,7 @@ func NewURLMemoryRepository(storage map[string]string) *URLMemoryRepository {
 	}
 	return &URLMemoryRepository{
 		storage:         storage,
+		userIDs:         make(map[string]string, len(storage)),
 		originalToShort: originalToShort,
 	}
 }
@@ -46,13 +48,13 @@ func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, origi
 	return "", ErrNotFound
 }
 
-func (h *URLMemoryRepository) Save(_ context.Context, id, url string) error {
+func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.saveLocked(id, url)
+	return h.saveLocked(userID, id, url)
 }
 
-func (h *URLMemoryRepository) saveLocked(id, url string) error {
+func (h *URLMemoryRepository) saveLocked(userID, id, url string) error {
 	if _, exists := h.storage[id]; exists {
 		return model.ErrCollision
 	}
@@ -60,6 +62,7 @@ func (h *URLMemoryRepository) saveLocked(id, url string) error {
 		return model.ErrURLAlreadyExists
 	}
 	h.storage[id] = url
+	h.userIDs[id] = userID
 	h.originalToShort[url] = id
 	return nil
 }
@@ -95,6 +98,7 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 
 	for _, item := range urls {
 		h.storage[item.ShortURL] = item.OriginalURL
+		h.userIDs[item.ShortURL] = item.UserID
 		h.originalToShort[item.OriginalURL] = item.ShortURL
 	}
 	return nil
@@ -102,6 +106,7 @@ func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
 
 func (h *URLMemoryRepository) deleteLocked(shortURL, originalURL string) {
 	delete(h.storage, shortURL)
+	delete(h.userIDs, shortURL)
 	if h.originalToShort[originalURL] == shortURL {
 		delete(h.originalToShort, originalURL)
 	}

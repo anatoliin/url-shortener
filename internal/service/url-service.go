@@ -21,14 +21,14 @@ func NewURLService(repo model.URLRepository) *URLService {
 	return &URLService{repo}
 }
 
-func (s *URLService) GetShortURL(ctx context.Context, originalURL string) (string, error) {
+func (s *URLService) GetShortURL(ctx context.Context, userID, originalURL string) (string, error) {
 	for range maxShortURLAttempts {
 		shortURLs, err := GenerateUniqueStrings(8, 1)
 		if err != nil {
 			return "", err
 		}
 		short := shortURLs[0]
-		err = s.repo.Save(ctx, short, originalURL)
+		err = s.repo.Save(ctx, userID, short, originalURL)
 		if err == nil {
 			return short, nil
 		}
@@ -50,7 +50,7 @@ func (s *URLService) GetOriginalURL(context context.Context, shortURL string) (s
 	return s.repo.FindByID(context, shortURL)
 }
 
-func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([]string, error) {
+func (s *URLService) GetShortURLs(ctx context.Context, userID string, originalURLs []string) ([]string, error) {
 	for range maxShortURLAttempts {
 		uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))
 		if err != nil {
@@ -60,6 +60,7 @@ func (s *URLService) GetShortURLs(ctx context.Context, originalURLs []string) ([
 		urls := make([]model.URL, len(originalURLs))
 		for i, originalURL := range originalURLs {
 			urls[i] = model.URL{
+				UserID:      userID,
 				ShortURL:    uniqueShortURLs[i],
 				OriginalURL: originalURL,
 			}

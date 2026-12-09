@@ -17,7 +17,7 @@ type URLDbRepository struct {
 const (
 	selectURLStatement      = "SELECT url FROM urls WHERE short_url = $1"
 	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1"
-	insertURLStatement      = "INSERT INTO urls (short_url, url) VALUES ($1, $2)"
+	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3)"
 )
 
 type dbConnection interface {
@@ -58,8 +58,8 @@ func (h *URLDbRepository) FindShortURLByOriginalURL(ctx context.Context, origina
 	return shortURL, nil
 }
 
-func (h *URLDbRepository) Save(ctx context.Context, id, url string) error {
-	_, err := h.connection.Exec(ctx, insertURLStatement, id, url)
+func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) error {
+	_, err := h.connection.Exec(ctx, insertURLStatement, userID, id, url)
 	return mapSaveError(err)
 }
 
@@ -81,7 +81,7 @@ func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) error
 
 	var batch pgx.Batch
 	for _, item := range urls {
-		batch.Queue(insertURLStatement, item.ShortURL, item.OriginalURL)
+		batch.Queue(insertURLStatement, item.UserID, item.ShortURL, item.OriginalURL)
 	}
 
 	results := h.connection.SendBatch(ctx, &batch)
