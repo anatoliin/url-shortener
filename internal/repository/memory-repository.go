@@ -11,6 +11,7 @@ type URLMemoryRepository struct {
 	mu              sync.RWMutex
 	storage         map[string]string
 	userIDs         map[string]string
+	deleted         map[string]bool
 	originalToShort map[string]string
 }
 
@@ -22,6 +23,7 @@ func NewURLMemoryRepository(storage map[string]string) *URLMemoryRepository {
 	return &URLMemoryRepository{
 		storage:         storage,
 		userIDs:         make(map[string]string, len(storage)),
+		deleted:         make(map[string]bool),
 		originalToShort: originalToShort,
 	}
 }
@@ -34,6 +36,9 @@ func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if val, ok := h.storage[id]; ok {
+		if h.deleted[id] {
+			return "", model.ErrURLDeleted
+		}
 		return val, nil
 	}
 	return "", ErrNotFound
@@ -42,7 +47,7 @@ func (h *URLMemoryRepository) FindByID(ctx context.Context, id string) (string, 
 func (h *URLMemoryRepository) FindShortURLByOriginalURL(_ context.Context, originalURL string) (string, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if shortURL, ok := h.originalToShort[originalURL]; ok {
+	if shortURL, ok := h.originalToShort[originalURL]; ok && !h.deleted[shortURL] {
 		return shortURL, nil
 	}
 	return "", ErrNotFound
@@ -54,7 +59,7 @@ func (h *URLMemoryRepository) FindByUserID(_ context.Context, userID string) ([]
 
 	urls := make([]model.URL, 0)
 	for shortURL, originalURL := range h.storage {
-		if h.userIDs[shortURL] == userID {
+		if h.userIDs[shortURL] == userID && !h.deleted[shortURL] {
 			urls = append(urls, model.URL{
 				UserID:      userID,
 				ShortURL:    shortURL,
@@ -63,6 +68,18 @@ func (h *URLMemoryRepository) FindByUserID(_ context.Context, userID string) ([]
 		}
 	}
 	return urls, nil
+}
+
+func (h *URLMemoryRepository) DeleteUserURLs(_ context.Context, urls []model.URLDeletion) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for _, item := range urls {
+		if h.userIDs[item.ShortURL] == item.UserID {
+			h.deleted[item.ShortURL] = true
+		}
+	}
+	return nil
 }
 
 func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) error {

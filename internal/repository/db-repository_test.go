@@ -89,8 +89,9 @@ func (m *mockBatchResults) Tx() pgx.Tx {
 }
 
 type mockRow struct {
-	value string
-	err   error
+	value   string
+	deleted bool
+	err     error
 }
 
 type mockDBRows struct {
@@ -140,6 +141,13 @@ func (r mockRow) Scan(dest ...any) error {
 		if url, ok := dest[0].(*string); ok {
 			*url = r.value
 		}
+	} else if len(dest) == 2 {
+		if url, ok := dest[0].(*string); ok {
+			*url = r.value
+		}
+		if deleted, ok := dest[1].(*bool); ok {
+			*deleted = r.deleted
+		}
 	}
 	return nil
 }
@@ -155,6 +163,11 @@ func TestURLDbRepository_FindByID(t *testing.T) {
 			name:    "finds URL",
 			row:     mockRow{value: "https://example.com"},
 			wantURL: "https://example.com",
+		},
+		{
+			name:    "deleted URL",
+			row:     mockRow{value: "https://example.com", deleted: true},
+			wantErr: model.ErrURLDeleted,
 		},
 		{
 			name:    "missing URL",
@@ -230,6 +243,52 @@ func TestURLDbRepository_FindByUserIDReturnsQueryError(t *testing.T) {
 
 	require.ErrorIs(t, err, queryErr)
 	require.Nil(t, urls)
+}
+
+func TestURLDbRepository_DeleteUserURLs(t *testing.T) {
+	urls := []model.URLDeletion{
+		{UserID: "user-123", ShortURL: "first"},
+		{UserID: "user-456", ShortURL: "second"},
+	}
+
+	t.Run("queues every short URL in one batch", func(t *testing.T) {
+		conn := &mockDBConnection{}
+		repo := NewURLDbRepository(conn)
+
+		err := repo.DeleteUserURLs(context.Background(), urls)
+
+		require.NoError(t, err)
+		require.Equal(t, 1, conn.batchCalls)
+		require.Equal(t, len(urls), conn.batchSize)
+		require.Equal(t, len(urls), conn.batchResults.execCalls)
+		require.True(t, conn.batchResults.closed)
+		for i, query := range conn.batch.QueuedQueries {
+			require.Equal(t, deleteUserURLStatement, query.SQL)
+			require.Equal(t, []any{urls[i].UserID, urls[i].ShortURL}, query.Arguments)
+		}
+	})
+
+	t.Run("returns batch execution failure", func(t *testing.T) {
+		execErr := errors.New("delete failed")
+		conn := &mockDBConnection{execErr: execErr}
+		repo := NewURLDbRepository(conn)
+
+		err := repo.DeleteUserURLs(context.Background(), urls)
+
+		require.ErrorIs(t, err, execErr)
+		require.Equal(t, 1, conn.batchResults.execCalls)
+		require.True(t, conn.batchResults.closed)
+	})
+
+	t.Run("does not send an empty batch", func(t *testing.T) {
+		conn := &mockDBConnection{}
+		repo := NewURLDbRepository(conn)
+
+		err := repo.DeleteUserURLs(context.Background(), nil)
+
+		require.NoError(t, err)
+		require.Zero(t, conn.batchCalls)
+	})
 }
 
 func TestURLDbRepository_Save(t *testing.T) {

@@ -15,9 +15,10 @@ type URLDbRepository struct {
 }
 
 const (
-	selectURLStatement      = "SELECT url FROM urls WHERE short_url = $1"
-	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1"
-	selectUserURLsStatement = "SELECT short_url, url FROM urls WHERE user_id = $1"
+	selectURLStatement      = "SELECT url, is_deleted FROM urls WHERE short_url = $1"
+	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1 AND is_deleted = FALSE"
+	selectUserURLsStatement = "SELECT short_url, url FROM urls WHERE user_id = $1 AND is_deleted = FALSE"
+	deleteUserURLStatement  = "UPDATE urls SET is_deleted = TRUE WHERE user_id = $1 AND short_url = $2"
 	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3)"
 )
 
@@ -39,11 +40,15 @@ func NewURLDbRepository(connection dbConnection) *URLDbRepository {
 
 func (h *URLDbRepository) FindByID(ctx context.Context, id string) (string, error) {
 	var url string
-	err := h.connection.QueryRow(ctx, selectURLStatement, id).Scan(&url)
+	var isDeleted bool
+	err := h.connection.QueryRow(ctx, selectURLStatement, id).Scan(&url, &isDeleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	} else if err != nil {
 		return "", err
+	}
+	if isDeleted {
+		return "", model.ErrURLDeleted
 	}
 	return url, nil
 }
@@ -80,6 +85,26 @@ func (h *URLDbRepository) FindByUserID(ctx context.Context, userID string) ([]mo
 		return nil, err
 	}
 	return urls, nil
+}
+
+func (h *URLDbRepository) DeleteUserURLs(ctx context.Context, urls []model.URLDeletion) error {
+	if len(urls) == 0 {
+		return nil
+	}
+
+	var batch pgx.Batch
+	for _, item := range urls {
+		batch.Queue(deleteUserURLStatement, item.UserID, item.ShortURL)
+	}
+
+	results := h.connection.SendBatch(ctx, &batch)
+	for range urls {
+		if _, err := results.Exec(); err != nil {
+			closeErr := results.Close()
+			return errors.Join(err, closeErr)
+		}
+	}
+	return results.Close()
 }
 
 func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) error {

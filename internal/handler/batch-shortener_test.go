@@ -150,6 +150,10 @@ func (r failingBatchRepository) FindByUserID(context.Context, string) ([]model.U
 	return nil, r.err
 }
 
+func (r failingBatchRepository) DeleteUserURLs(context.Context, []model.URLDeletion) error {
+	return r.err
+}
+
 func (r failingBatchRepository) Save(context.Context, string, string, string) error {
 	return r.err
 }

@@ -54,6 +54,10 @@ func (s *URLService) GetUserURLs(ctx context.Context, userID string) ([]model.UR
 	return s.repo.FindByUserID(ctx, userID)
 }
 
+func (s *URLService) DeleteUserURLs(ctx context.Context, urls []model.URLDeletion) error {
+	return s.repo.DeleteUserURLs(ctx, urls)
+}
+
 func (s *URLService) GetShortURLs(ctx context.Context, userID string, originalURLs []string) ([]string, error) {
 	for range maxShortURLAttempts {
 		uniqueShortURLs, err := GenerateUniqueStrings(8, len(originalURLs))
