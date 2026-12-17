@@ -15,13 +15,16 @@ type URLDbRepository struct {
 }
 
 const (
-	selectURLStatement      = "SELECT url FROM urls WHERE short_url = $1"
-	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1"
-	insertURLStatement      = "INSERT INTO urls (short_url, url) VALUES ($1, $2)"
+	selectURLStatement      = "SELECT url, is_deleted FROM urls WHERE short_url = $1"
+	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1 AND is_deleted = FALSE"
+	selectUserURLsStatement = "SELECT short_url, url FROM urls WHERE user_id = $1 AND is_deleted = FALSE"
+	deleteUserURLStatement  = "UPDATE urls SET is_deleted = TRUE WHERE user_id = $1 AND short_url = $2"
+	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3)"
 )
 
 type dbConnection interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
 	Ping(ctx context.Context) error
@@ -37,11 +40,15 @@ func NewURLDbRepository(connection dbConnection) *URLDbRepository {
 
 func (h *URLDbRepository) FindByID(ctx context.Context, id string) (string, error) {
 	var url string
-	err := h.connection.QueryRow(ctx, selectURLStatement, id).Scan(&url)
+	var isDeleted bool
+	err := h.connection.QueryRow(ctx, selectURLStatement, id).Scan(&url, &isDeleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	} else if err != nil {
 		return "", err
+	}
+	if isDeleted {
+		return "", model.ErrURLDeleted
 	}
 	return url, nil
 }
@@ -58,8 +65,50 @@ func (h *URLDbRepository) FindShortURLByOriginalURL(ctx context.Context, origina
 	return shortURL, nil
 }
 
-func (h *URLDbRepository) Save(ctx context.Context, id, url string) error {
-	_, err := h.connection.Exec(ctx, insertURLStatement, id, url)
+func (h *URLDbRepository) FindByUserID(ctx context.Context, userID string) ([]model.URL, error) {
+	rows, err := h.connection.Query(ctx, selectUserURLsStatement, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	urls := make([]model.URL, 0)
+	for rows.Next() {
+		var item model.URL
+		item.UserID = userID
+		if err := rows.Scan(&item.ShortURL, &item.OriginalURL); err != nil {
+			return nil, err
+		}
+		urls = append(urls, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return urls, nil
+}
+
+func (h *URLDbRepository) DeleteUserURLs(ctx context.Context, urls []model.URLDeletion) error {
+	if len(urls) == 0 {
+		return nil
+	}
+
+	var batch pgx.Batch
+	for _, item := range urls {
+		batch.Queue(deleteUserURLStatement, item.UserID, item.ShortURL)
+	}
+
+	results := h.connection.SendBatch(ctx, &batch)
+	for range urls {
+		if _, err := results.Exec(); err != nil {
+			closeErr := results.Close()
+			return errors.Join(err, closeErr)
+		}
+	}
+	return results.Close()
+}
+
+func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) error {
+	_, err := h.connection.Exec(ctx, insertURLStatement, userID, id, url)
 	return mapSaveError(err)
 }
 
@@ -81,7 +130,7 @@ func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) error
 
 	var batch pgx.Batch
 	for _, item := range urls {
-		batch.Queue(insertURLStatement, item.ShortURL, item.OriginalURL)
+		batch.Queue(insertURLStatement, item.UserID, item.ShortURL, item.OriginalURL)
 	}
 
 	results := h.connection.SendBatch(ctx, &batch)

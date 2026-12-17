@@ -43,6 +43,7 @@ type Options struct {
 	FileStoragePath string  `env:"FILE_STORAGE_PATH"`
 	RedirectPrefix  baseURL `env:"BASE_URL"`
 	DatabaseDSN     string  `env:"DATABASE_DSN"`
+	JWTSecret       string  `env:"JWT_SECRET"`
 }
 
 func InitOptions(logger zerolog.Logger) Options {

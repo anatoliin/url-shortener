@@ -39,17 +39,22 @@ func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 		storage[item.ShortURL] = item.OriginalURL
 	}
 
+	memoryRepository := NewURLMemoryRepository(storage)
+	for _, item := range dataItems {
+		memoryRepository.userIDs[item.ShortURL] = item.UserID
+	}
+
 	return &URLFileRepository{
-		URLMemoryRepository: NewURLMemoryRepository(storage),
+		URLMemoryRepository: memoryRepository,
 		filename:            filename,
 	}, nil
 }
 
-func (h *URLFileRepository) Save(_ context.Context, id, url string) error {
+func (h *URLFileRepository) Save(_ context.Context, userID, id, url string) error {
 	h.URLMemoryRepository.mu.Lock()
 	defer h.URLMemoryRepository.mu.Unlock()
 
-	if err := h.URLMemoryRepository.saveLocked(id, url); err != nil {
+	if err := h.URLMemoryRepository.saveLocked(userID, id, url); err != nil {
 		return err
 	}
 
@@ -82,6 +87,7 @@ func (h *URLFileRepository) writeStorageLocked() error {
 	for shortURL, originalURL := range h.URLMemoryRepository.storage {
 		dataItems = append(dataItems, model.URL{
 			ID:          strconv.Itoa(i),
+			UserID:      h.URLMemoryRepository.userIDs[shortURL],
 			ShortURL:    shortURL,
 			OriginalURL: originalURL,
 		})
