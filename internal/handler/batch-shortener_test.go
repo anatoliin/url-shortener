@@ -93,7 +93,8 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 	t.Run("returns conflict when URL already exists", func(t *testing.T) {
 		const originalURL = "https://example.com/already-shortened"
 		repo := repository.NewURLMemoryRepository(make(map[string]string))
-		require.NoError(t, repo.Save(context.Background(), "", "existing", originalURL))
+		_, err := repo.Save(context.Background(), "", "existing", originalURL)
+		require.NoError(t, err)
 		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
 		request := httptest.NewRequest(
 			http.MethodPost,
@@ -154,8 +155,8 @@ func (r failingBatchRepository) DeleteUserURLs(context.Context, []model.URLDelet
 	return r.err
 }
 
-func (r failingBatchRepository) Save(context.Context, string, string, string) error {
-	return r.err
+func (r failingBatchRepository) Save(context.Context, string, string, string) (string, error) {
+	return "", r.err
 }
 
 func (r failingBatchRepository) SaveBatch(context.Context, []model.URL) error {

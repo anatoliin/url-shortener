@@ -18,8 +18,8 @@ const (
 	selectURLStatement      = "SELECT url, is_deleted FROM urls WHERE short_url = $1"
 	selectShortURLStatement = "SELECT short_url FROM urls WHERE url = $1 AND is_deleted = FALSE"
 	selectUserURLsStatement = "SELECT short_url, url FROM urls WHERE user_id = $1 AND is_deleted = FALSE"
-	deleteUserURLStatement  = "UPDATE urls SET is_deleted = TRUE WHERE user_id = $1 AND short_url = $2"
-	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3)"
+	deleteUserURLStatement  = "UPDATE urls SET is_deleted = TRUE WHERE user_id = $1 AND short_url = ANY($2)"
+	insertURLStatement      = "INSERT INTO urls (user_id, short_url, url) VALUES ($1, $2, $3) ON CONFLICT (url) DO UPDATE SET is_deleted = FALSE, user_id = EXCLUDED.user_id WHERE urls.is_deleted = TRUE RETURNING short_url"
 )
 
 type dbConnection interface {
@@ -92,13 +92,22 @@ func (h *URLDbRepository) DeleteUserURLs(ctx context.Context, urls []model.URLDe
 		return nil
 	}
 
-	var batch pgx.Batch
+	userURLs := make(map[string][]string)
+	userIDs := make([]string, 0)
 	for _, item := range urls {
-		batch.Queue(deleteUserURLStatement, item.UserID, item.ShortURL)
+		if _, ok := userURLs[item.UserID]; !ok {
+			userIDs = append(userIDs, item.UserID)
+		}
+		userURLs[item.UserID] = append(userURLs[item.UserID], item.ShortURL)
+	}
+
+	var batch pgx.Batch
+	for _, userID := range userIDs {
+		batch.Queue(deleteUserURLStatement, userID, userURLs[userID])
 	}
 
 	results := h.connection.SendBatch(ctx, &batch)
-	for range urls {
+	for range userIDs {
 		if _, err := results.Exec(); err != nil {
 			closeErr := results.Close()
 			return errors.Join(err, closeErr)
@@ -107,9 +116,16 @@ func (h *URLDbRepository) DeleteUserURLs(ctx context.Context, urls []model.URLDe
 	return results.Close()
 }
 
-func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) error {
-	_, err := h.connection.Exec(ctx, insertURLStatement, userID, id, url)
-	return mapSaveError(err)
+func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) (string, error) {
+	var shortURL string
+	err := h.connection.QueryRow(ctx, insertURLStatement, userID, id, url).Scan(&shortURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", model.ErrURLAlreadyExists
+	}
+	if err != nil {
+		return "", mapSaveError(err)
+	}
+	return shortURL, nil
 }
 
 func mapSaveError(err error) error {

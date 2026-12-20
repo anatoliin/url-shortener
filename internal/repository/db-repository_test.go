@@ -249,9 +249,10 @@ func TestURLDbRepository_DeleteUserURLs(t *testing.T) {
 	urls := []model.URLDeletion{
 		{UserID: "user-123", ShortURL: "first"},
 		{UserID: "user-456", ShortURL: "second"},
+		{UserID: "user-123", ShortURL: "third"},
 	}
 
-	t.Run("queues every short URL in one batch", func(t *testing.T) {
+	t.Run("queues one statement per user in one batch", func(t *testing.T) {
 		conn := &mockDBConnection{}
 		repo := NewURLDbRepository(conn)
 
@@ -259,13 +260,13 @@ func TestURLDbRepository_DeleteUserURLs(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Equal(t, 1, conn.batchCalls)
-		require.Equal(t, len(urls), conn.batchSize)
-		require.Equal(t, len(urls), conn.batchResults.execCalls)
+		require.Equal(t, 2, conn.batchSize)
+		require.Equal(t, 2, conn.batchResults.execCalls)
 		require.True(t, conn.batchResults.closed)
-		for i, query := range conn.batch.QueuedQueries {
-			require.Equal(t, deleteUserURLStatement, query.SQL)
-			require.Equal(t, []any{urls[i].UserID, urls[i].ShortURL}, query.Arguments)
-		}
+		require.Equal(t, deleteUserURLStatement, conn.batch.QueuedQueries[0].SQL)
+		require.Equal(t, []any{"user-123", []string{"first", "third"}}, conn.batch.QueuedQueries[0].Arguments)
+		require.Equal(t, deleteUserURLStatement, conn.batch.QueuedQueries[1].SQL)
+		require.Equal(t, []any{"user-456", []string{"second"}}, conn.batch.QueuedQueries[1].Arguments)
 	})
 
 	t.Run("returns batch execution failure", func(t *testing.T) {
@@ -294,49 +295,57 @@ func TestURLDbRepository_DeleteUserURLs(t *testing.T) {
 func TestURLDbRepository_Save(t *testing.T) {
 	tests := []struct {
 		name    string
-		execErr error
+		row     mockRow
 		wantErr error
 	}{
 		{
 			name: "saves URL",
+			row:  mockRow{value: "abc123"},
 		},
 		{
 			name: "duplicate short URL",
-			execErr: &pgconn.PgError{
+			row: mockRow{err: &pgconn.PgError{
 				Code:           pgerrcode.UniqueViolation,
 				ConstraintName: "urls_short_url_unique",
-			},
+			}},
 			wantErr: model.ErrCollision,
 		},
 		{
-			name: "duplicate original URL",
-			execErr: &pgconn.PgError{
+			name:    "duplicate active original URL",
+			row:     mockRow{err: pgx.ErrNoRows},
+			wantErr: model.ErrURLAlreadyExists,
+		},
+		{
+			name: "duplicate original URL constraint violation",
+			row: mockRow{err: &pgconn.PgError{
 				Code:           pgerrcode.UniqueViolation,
 				ConstraintName: "urls_url_unique",
-			},
+			}},
 			wantErr: model.ErrURLAlreadyExists,
 		},
 		{
 			name:    "database error",
-			execErr: errors.New("database unavailable"),
+			row:     mockRow{err: errors.New("database unavailable")},
 			wantErr: errors.New("database unavailable"),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conn := &mockDBConnection{execErr: tt.execErr}
+			conn := &mockDBConnection{row: tt.row}
 			repo := NewURLDbRepository(conn)
 
-			err := repo.Save(context.Background(), "user-123", "abc123", "https://example.com")
+			shortURL, err := repo.Save(context.Background(), "user-123", "abc123", "https://example.com")
 
 			if tt.wantErr != nil {
 				require.EqualError(t, err, tt.wantErr.Error())
+				require.Empty(t, shortURL)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, insertURLStatement, conn.execSQL)
-			require.Equal(t, []any{"user-123", "abc123", "https://example.com"}, conn.execArgs)
+			require.Equal(t, "abc123", shortURL)
+			require.Equal(t, insertURLStatement, conn.querySQL)
+			require.Equal(t, []any{"user-123", "abc123", "https://example.com"}, conn.queryArgs)
 		})
 	}
 }

@@ -82,23 +82,28 @@ func (h *URLMemoryRepository) DeleteUserURLs(_ context.Context, urls []model.URL
 	return nil
 }
 
-func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) error {
+func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.saveLocked(userID, id, url)
 }
 
-func (h *URLMemoryRepository) saveLocked(userID, id, url string) error {
+func (h *URLMemoryRepository) saveLocked(userID, id, url string) (string, error) {
 	if _, exists := h.storage[id]; exists {
-		return model.ErrCollision
+		return "", model.ErrCollision
 	}
-	if _, exists := h.originalToShort[url]; exists {
-		return model.ErrURLAlreadyExists
+	if shortURL, exists := h.originalToShort[url]; exists {
+		if !h.deleted[shortURL] {
+			return "", model.ErrURLAlreadyExists
+		}
+		h.deleted[shortURL] = false
+		h.userIDs[shortURL] = userID
+		return shortURL, nil
 	}
 	h.storage[id] = url
 	h.userIDs[id] = userID
 	h.originalToShort[url] = id
-	return nil
+	return id, nil
 }
 
 func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) error {

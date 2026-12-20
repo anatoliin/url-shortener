@@ -93,7 +93,8 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
-			require.NoError(t, repo.Save(context.Background(), "user-123", tt.id, tt.originalURL))
+			_, err = repo.Save(context.Background(), "user-123", tt.id, tt.originalURL)
+			require.NoError(t, err)
 
 			data, err := os.ReadFile(filename)
 			require.NoError(t, err)

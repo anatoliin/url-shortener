@@ -151,3 +151,31 @@ func TestURLService_GetShortURLReturnsExistingCodeOnConflict(t *testing.T) {
 	require.ErrorIs(t, err, ErrURLAlreadyExists)
 	require.Equal(t, existingID, shortURL)
 }
+
+func TestURLService_GetShortURLRestoresDeletedURL(t *testing.T) {
+	const (
+		userID      = "user-123"
+		originalURL = "https://example.com/previously-deleted"
+		existingID  = "existing"
+	)
+	repo := repository.NewURLMemoryRepository(make(map[string]string))
+	_, err := repo.Save(context.Background(), userID, existingID, originalURL)
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteUserURLs(context.Background(), []model.URLDeletion{
+		{UserID: userID, ShortURL: existingID},
+	}))
+	urlService := NewURLService(repo)
+
+	shortURL, err := urlService.GetShortURL(context.Background(), userID, originalURL)
+
+	require.NoError(t, err)
+	require.Equal(t, existingID, shortURL)
+	gotURL, err := repo.FindByID(context.Background(), existingID)
+	require.NoError(t, err)
+	require.Equal(t, originalURL, gotURL)
+	urls, err := repo.FindByUserID(context.Background(), userID)
+	require.NoError(t, err)
+	require.Equal(t, []model.URL{
+		{UserID: userID, ShortURL: existingID, OriginalURL: originalURL},
+	}, urls)
+}

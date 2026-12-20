@@ -28,9 +28,9 @@ func (s *URLService) GetShortURL(ctx context.Context, userID, originalURL string
 			return "", err
 		}
 		short := shortURLs[0]
-		err = s.repo.Save(ctx, userID, short, originalURL)
+		savedShortURL, err := s.repo.Save(ctx, userID, short, originalURL)
 		if err == nil {
-			return short, nil
+			return savedShortURL, nil
 		}
 		if errors.Is(err, model.ErrURLAlreadyExists) {
 			existingShortURL, lookupErr := s.repo.FindShortURLByOriginalURL(ctx, originalURL)

@@ -50,19 +50,28 @@ func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 	}, nil
 }
 
-func (h *URLFileRepository) Save(_ context.Context, userID, id, url string) error {
+func (h *URLFileRepository) Save(_ context.Context, userID, id, url string) (string, error) {
 	h.URLMemoryRepository.mu.Lock()
 	defer h.URLMemoryRepository.mu.Unlock()
 
-	if err := h.URLMemoryRepository.saveLocked(userID, id, url); err != nil {
-		return err
+	existingID, existed := h.URLMemoryRepository.originalToShort[url]
+	wasDeleted := existed && h.URLMemoryRepository.deleted[existingID]
+	previousUserID := h.URLMemoryRepository.userIDs[existingID]
+	shortURL, err := h.URLMemoryRepository.saveLocked(userID, id, url)
+	if err != nil {
+		return "", err
 	}
 
 	if err := h.writeStorageLocked(); err != nil {
-		h.URLMemoryRepository.deleteLocked(id, url)
-		return err
+		if wasDeleted {
+			h.URLMemoryRepository.deleted[existingID] = true
+			h.URLMemoryRepository.userIDs[existingID] = previousUserID
+		} else {
+			h.URLMemoryRepository.deleteLocked(id, url)
+		}
+		return "", err
 	}
-	return nil
+	return shortURL, nil
 }
 
 func (h *URLFileRepository) SaveBatch(_ context.Context, urls []model.URL) error {
