@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -156,12 +157,6 @@ type retryDeleteRepository struct {
 	failures []error
 }
 
-type temporaryDeleteNetworkError struct{}
-
-func (temporaryDeleteNetworkError) Error() string   { return "temporary network error" }
-func (temporaryDeleteNetworkError) Timeout() bool   { return true }
-func (temporaryDeleteNetworkError) Temporary() bool { return true }
-
 func (r *retryDeleteRepository) DeleteUserURLs(_ context.Context, urls []model.URLDeletion) error {
 	r.attempts <- append([]model.URLDeletion(nil), urls...)
 	if len(r.failures) == 0 {
@@ -178,7 +173,7 @@ func TestDeleteUserURLsRetriesTransientFailure(t *testing.T) {
 		attempts: make(chan []model.URLDeletion, 3),
 		failures: []error{
 			&pgconn.PgError{Code: pgerrcode.SerializationFailure},
-			temporaryDeleteNetworkError{},
+			&net.DNSError{Err: "temporary network error", IsTimeout: true},
 		},
 	}
 	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), testDeleteUserURLsConfig())

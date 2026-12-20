@@ -158,7 +158,7 @@ func isRetryableDeleteError(err error) bool {
 	}
 
 	var netErr net.Error
-	return errors.As(err, &netErr) && (netErr.Timeout() || netErr.Temporary())
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func (h *DeleteUserURLsHandler) collectDeleteResults() {
