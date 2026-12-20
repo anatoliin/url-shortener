@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
-func NewRouter(redirectURL *url.URL, repo model.URLRepository, logger zerolog.Logger, jwtSecret []byte) (http.Handler, error) {
+func NewRouter(ctx context.Context, redirectURL *url.URL, repo model.URLRepository, logger zerolog.Logger, jwtSecret []byte, deleteConfig handler.DeleteUserURLsConfig) (http.Handler, error) {
 	urlService := service.NewURLService(repo)
 	jwtMiddleware, err := auth.NewJWTMiddleware(jwtSecret)
 	if err != nil {
@@ -24,7 +25,7 @@ func NewRouter(redirectURL *url.URL, repo model.URLRepository, logger zerolog.Lo
 	r.Method(http.MethodPost, "/api/shorten", handler.NewURLShortenHandler(urlService, redirectURL, logger))
 	r.Method(http.MethodPost, "/api/shorten/batch", handler.NewURLShortenBatchHandler(urlService, redirectURL, logger))
 	r.Method(http.MethodGet, "/api/user/urls", handler.NewUserURLsHandler(urlService, redirectURL, logger))
-	r.Method(http.MethodDelete, "/api/user/urls", handler.NewDeleteUserURLsHandler(urlService, logger))
+	r.Method(http.MethodDelete, "/api/user/urls", handler.NewDeleteUserURLsHandler(ctx, urlService, logger, deleteConfig))
 	r.Method(http.MethodGet, "/{id}", handler.NewURLGetHandler(urlService))
 	r.Method(http.MethodGet, "/ping", handler.NewPingHandler(repo, logger))
 	return r, nil

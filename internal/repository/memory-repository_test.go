@@ -195,3 +195,36 @@ func TestURLMemoryRepository_FindByUserID(t *testing.T) {
 		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
 	}, urls)
 }
+
+func TestURLMemoryRepository_DeleteUserURLsHidesDeletedURLs(t *testing.T) {
+	repo := NewURLMemoryRepository(make(map[string]string))
+	_, err := repo.Save(context.Background(), "user-1", "deleted", "https://example.com/deleted")
+	require.NoError(t, err)
+	_, err = repo.Save(context.Background(), "user-1", "active", "https://example.com/active")
+	require.NoError(t, err)
+	_, err = repo.Save(context.Background(), "user-2", "foreign", "https://example.com/foreign")
+	require.NoError(t, err)
+
+	err = repo.DeleteUserURLs(context.Background(), []model.URLDeletion{
+		{UserID: "user-1", ShortURL: "deleted"},
+		{UserID: "user-1", ShortURL: "foreign"},
+	})
+	require.NoError(t, err)
+
+	_, err = repo.FindByID(context.Background(), "deleted")
+	require.ErrorIs(t, err, model.ErrURLDeleted)
+	got, err := repo.FindByID(context.Background(), "foreign")
+	require.NoError(t, err)
+	require.Equal(t, "https://example.com/foreign", got)
+
+	urls, err := repo.FindByUserID(context.Background(), "user-1")
+	require.NoError(t, err)
+	require.Equal(t, []model.URL{
+		{UserID: "user-1", ShortURL: "active", OriginalURL: "https://example.com/active"},
+	}, urls)
+	_, err = repo.FindShortURLByOriginalURL(context.Background(), "https://example.com/deleted")
+	require.ErrorIs(t, err, ErrNotFound)
+	shortURL, err := repo.FindShortURLByOriginalURL(context.Background(), "https://example.com/active")
+	require.NoError(t, err)
+	require.Equal(t, "active", shortURL)
+}

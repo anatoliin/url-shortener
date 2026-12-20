@@ -74,12 +74,16 @@ func (h *URLMemoryRepository) DeleteUserURLs(_ context.Context, urls []model.URL
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	h.deleteUserURLsLocked(urls)
+	return nil
+}
+
+func (h *URLMemoryRepository) deleteUserURLsLocked(urls []model.URLDeletion) {
 	for _, item := range urls {
 		if h.userIDs[item.ShortURL] == item.UserID {
 			h.deleted[item.ShortURL] = true
 		}
 	}
-	return nil
 }
 
 func (h *URLMemoryRepository) Save(_ context.Context, userID, id, url string) (string, error) {

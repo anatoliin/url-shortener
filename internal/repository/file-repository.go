@@ -15,6 +15,14 @@ type URLFileRepository struct {
 	filename string
 }
 
+type urlFileItem struct {
+	ID          string `json:"uuid,omitempty"`
+	UserID      string `json:"user_id"`
+	ShortURL    string `json:"short_url"`
+	OriginalURL string `json:"original_url"`
+	IsDeleted   bool   `json:"is_deleted,omitempty"`
+}
+
 func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 	file, err := os.OpenFile(filename, os.O_RDONLY|os.O_CREATE, 0666)
 	if err != nil {
@@ -27,7 +35,7 @@ func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 		return nil, err
 	}
 
-	var dataItems []model.URL
+	var dataItems []urlFileItem
 	if len(data) > 0 {
 		if err := json.Unmarshal(data, &dataItems); err != nil {
 			return nil, err
@@ -42,6 +50,7 @@ func NewURLFileRepository(filename string) (*URLFileRepository, error) {
 	memoryRepository := NewURLMemoryRepository(storage)
 	for _, item := range dataItems {
 		memoryRepository.userIDs[item.ShortURL] = item.UserID
+		memoryRepository.deleted[item.ShortURL] = item.IsDeleted
 	}
 
 	return &URLFileRepository{
@@ -90,15 +99,40 @@ func (h *URLFileRepository) SaveBatch(_ context.Context, urls []model.URL) error
 	return nil
 }
 
+func (h *URLFileRepository) DeleteUserURLs(_ context.Context, urls []model.URLDeletion) error {
+	h.URLMemoryRepository.mu.Lock()
+	defer h.URLMemoryRepository.mu.Unlock()
+
+	previousDeleted := make(map[string]bool)
+	for _, item := range urls {
+		if h.URLMemoryRepository.userIDs[item.ShortURL] == item.UserID {
+			previousDeleted[item.ShortURL] = h.URLMemoryRepository.deleted[item.ShortURL]
+		}
+	}
+	if len(previousDeleted) == 0 {
+		return nil
+	}
+
+	h.URLMemoryRepository.deleteUserURLsLocked(urls)
+	if err := h.writeStorageLocked(); err != nil {
+		for shortURL, wasDeleted := range previousDeleted {
+			h.URLMemoryRepository.deleted[shortURL] = wasDeleted
+		}
+		return err
+	}
+	return nil
+}
+
 func (h *URLFileRepository) writeStorageLocked() error {
-	dataItems := make([]model.URL, 0, len(h.URLMemoryRepository.storage))
+	dataItems := make([]urlFileItem, 0, len(h.URLMemoryRepository.storage))
 	i := 1
 	for shortURL, originalURL := range h.URLMemoryRepository.storage {
-		dataItems = append(dataItems, model.URL{
+		dataItems = append(dataItems, urlFileItem{
 			ID:          strconv.Itoa(i),
 			UserID:      h.URLMemoryRepository.userIDs[shortURL],
 			ShortURL:    shortURL,
 			OriginalURL: originalURL,
+			IsDeleted:   h.URLMemoryRepository.deleted[shortURL],
 		})
 		i++
 	}
