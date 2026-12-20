@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -30,8 +31,8 @@ func NewUserURLsHandler(urlService *service.URLService, redirectURL *url.URL, lo
 }
 
 func (h *UserURLsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	userID, ok := auth.UserID(r.Context())
-	if !ok || userID == "" || auth.HasInvalidUserIDCookie(r.Context()) {
+	userID, err := auth.UserID(r.Context())
+	if errors.Is(err, auth.ErrUnauthorized) {
 		http.Error(w, "", http.StatusUnauthorized)
 		return
 	}

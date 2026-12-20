@@ -19,8 +19,12 @@ type claims struct {
 	jwt.RegisteredClaims
 }
 
-type userIDContextKey struct{}
-type invalidUserIDCookieContextKey struct{}
+type userIdentity struct {
+	id            string
+	missingUserID bool
+}
+
+type userIdentityContextKey struct{}
 
 type JWTMiddleware struct {
 	secret []byte
@@ -33,24 +37,26 @@ func NewJWTMiddleware(secret []byte) (*JWTMiddleware, error) {
 	return &JWTMiddleware{secret: append([]byte(nil), secret...)}, nil
 }
 
-func UserID(ctx context.Context) (string, bool) {
-	userID, ok := ctx.Value(userIDContextKey{}).(string)
-	return userID, ok
-}
-
-func HasInvalidUserIDCookie(ctx context.Context) bool {
-	invalid, _ := ctx.Value(invalidUserIDCookieContextKey{}).(bool)
-	return invalid
+func UserID(ctx context.Context) (string, error) {
+	identity, ok := ctx.Value(userIdentityContextKey{}).(userIdentity)
+	if !ok || identity.id == "" {
+		return "", ErrNoUserID
+	}
+	if identity.missingUserID {
+		return identity.id, ErrNoUserID
+	}
+	return identity.id, nil
 }
 
 func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, cookieErr := r.Cookie(CookieName)
 		userID := ""
-		invalidUserIDCookie := false
+		missingUserID := false
 		if cookieErr == nil {
-			userID = m.userIDFromToken(cookie.Value)
-			invalidUserIDCookie = userID == ""
+			var validToken bool
+			userID, validToken = m.userIDFromToken(cookie.Value)
+			missingUserID = validToken && userID == ""
 		}
 
 		if userID == "" {
@@ -77,13 +83,15 @@ func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 			})
 		}
 
-		ctx := context.WithValue(r.Context(), userIDContextKey{}, userID)
-		ctx = context.WithValue(ctx, invalidUserIDCookieContextKey{}, invalidUserIDCookie)
+		ctx := context.WithValue(r.Context(), userIdentityContextKey{}, userIdentity{
+			id:            userID,
+			missingUserID: missingUserID,
+		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func (m *JWTMiddleware) userIDFromToken(tokenString string) string {
+func (m *JWTMiddleware) userIDFromToken(tokenString string) (string, bool) {
 	token, err := jwt.ParseWithClaims(tokenString, &claims{}, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unexpected signing method")
@@ -91,13 +99,13 @@ func (m *JWTMiddleware) userIDFromToken(tokenString string) string {
 		return m.secret, nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil || !token.Valid {
-		return ""
+		return "", false
 	}
 	tokenClaims, ok := token.Claims.(*claims)
 	if !ok {
-		return ""
+		return "", false
 	}
-	return tokenClaims.UserID
+	return tokenClaims.UserID, true
 }
 
 func (m *JWTMiddleware) createToken(userID string) (string, error) {

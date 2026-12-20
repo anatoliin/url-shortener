@@ -188,7 +188,7 @@ func TestDeleteUserURLsRejectsOversizedBody(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, response.Code)
 }
 
-func TestDeleteUserURLsRejectsInvalidIdentity(t *testing.T) {
+func TestUserURLsReplaceInvalidTokensAndRejectMissingUserID(t *testing.T) {
 	const secret = "0123456789abcdef0123456789abcdef"
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
@@ -200,22 +200,32 @@ func TestDeleteUserURLsRejectsInvalidIdentity(t *testing.T) {
 	})
 	tokenString, err := tokenWithoutUserID.SignedString([]byte(secret))
 	require.NoError(t, err)
+	expiredToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
+	})
+	expiredTokenString, err := expiredToken.SignedString([]byte(secret))
+	require.NoError(t, err)
 
 	tests := []struct {
 		name        string
+		method      string
 		cookieValue string
+		wantStatus  int
 	}{
-		{name: "invalid token", cookieValue: "invalid"},
-		{name: "token without user ID", cookieValue: tokenString},
+		{name: "invalid token is replaced", method: http.MethodGet, cookieValue: "invalid", wantStatus: http.StatusNoContent},
+		{name: "expired token is replaced", method: http.MethodDelete, cookieValue: expiredTokenString, wantStatus: http.StatusAccepted},
+		{name: "valid token without user ID is rejected on GET", method: http.MethodGet, cookieValue: tokenString, wantStatus: http.StatusUnauthorized},
+		{name: "valid token without user ID is rejected on DELETE", method: http.MethodDelete, cookieValue: tokenString, wantStatus: http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodDelete, "/api/user/urls", strings.NewReader("[]"))
+			request := httptest.NewRequest(tt.method, "/api/user/urls", strings.NewReader("[]"))
 			request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: tt.cookieValue})
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 
-			require.Equal(t, http.StatusUnauthorized, response.Code)
+			require.Equal(t, tt.wantStatus, response.Code)
+			require.Len(t, response.Result().Cookies(), 1)
 		})
 	}
 }

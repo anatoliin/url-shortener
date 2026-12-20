@@ -170,8 +170,8 @@ func (h *DeleteUserURLsHandler) collectDeleteResults() {
 }
 
 func (h *DeleteUserURLsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	userID, ok := auth.UserID(r.Context())
-	if !ok || userID == "" || auth.HasInvalidUserIDCookie(r.Context()) {
+	userID, err := auth.UserID(r.Context())
+	if errors.Is(err, auth.ErrUnauthorized) {
 		http.Error(w, "", http.StatusUnauthorized)
 		return
 	}

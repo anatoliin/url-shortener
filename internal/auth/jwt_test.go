@@ -15,12 +15,15 @@ func TestJWTMiddlewareIssuesAndReusesCookie(t *testing.T) {
 	require.NoError(t, err)
 
 	var firstUserID, secondUserID string
+	var firstUserIDErr, secondUserIDErr error
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, _ := UserID(r.Context())
+		userID, err := UserID(r.Context())
 		if firstUserID == "" {
 			firstUserID = userID
+			firstUserIDErr = err
 		} else {
 			secondUserID = userID
+			secondUserIDErr = err
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -36,6 +39,7 @@ func TestJWTMiddlewareIssuesAndReusesCookie(t *testing.T) {
 	require.True(t, cookie.HttpOnly)
 	require.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 	require.NotEmpty(t, firstUserID)
+	require.NoError(t, firstUserIDErr)
 
 	token, err := jwt.ParseWithClaims(cookie.Value, &claims{}, func(token *jwt.Token) (any, error) {
 		return []byte("0123456789abcdef0123456789abcdef"), nil
@@ -50,13 +54,18 @@ func TestJWTMiddlewareIssuesAndReusesCookie(t *testing.T) {
 	handler.ServeHTTP(secondResponse, secondRequest)
 
 	require.Equal(t, firstUserID, secondUserID)
+	require.NoError(t, secondUserIDErr)
 	require.Empty(t, secondResponse.Result().Cookies())
 }
 
 func TestJWTMiddlewareReplacesInvalidCookie(t *testing.T) {
 	middleware, err := NewJWTMiddleware([]byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
-	handler := middleware.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	var userID string
+	var userIDErr error
+	handler := middleware.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		userID, userIDErr = UserID(r.Context())
+	}))
 
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(&http.Cookie{Name: CookieName, Value: "invalid"})
@@ -65,6 +74,8 @@ func TestJWTMiddlewareReplacesInvalidCookie(t *testing.T) {
 
 	require.Len(t, response.Result().Cookies(), 1)
 	require.NotEmpty(t, response.Result().Cookies()[0].Value)
+	require.NotEmpty(t, userID)
+	require.NoError(t, userIDErr)
 }
 
 func TestJWTMiddlewareMarksCookieWithoutUserID(t *testing.T) {
@@ -78,10 +89,9 @@ func TestJWTMiddlewareMarksCookieWithoutUserID(t *testing.T) {
 	require.NoError(t, err)
 
 	var requestUserID string
-	var invalidUserIDCookie bool
+	var requestUserIDErr error
 	handler := middleware.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		requestUserID, _ = UserID(r.Context())
-		invalidUserIDCookie = HasInvalidUserIDCookie(r.Context())
+		requestUserID, requestUserIDErr = UserID(r.Context())
 	}))
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(&http.Cookie{Name: CookieName, Value: tokenString})
@@ -90,6 +100,9 @@ func TestJWTMiddlewareMarksCookieWithoutUserID(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code)
 	require.NotEmpty(t, requestUserID)
-	require.True(t, invalidUserIDCookie)
+	require.ErrorIs(t, requestUserIDErr, ErrNoUserID)
+	require.ErrorIs(t, requestUserIDErr, ErrUnauthorized)
+	var missingUserIDErr NoUserIDError
+	require.ErrorAs(t, requestUserIDErr, &missingUserIDErr)
 	require.Len(t, response.Result().Cookies(), 1)
 }
