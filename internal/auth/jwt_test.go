@@ -99,10 +99,7 @@ func TestJWTMiddlewareMarksCookieWithoutUserID(t *testing.T) {
 	handler.ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusOK, response.Code)
-	require.NotEmpty(t, requestUserID)
+	require.Empty(t, requestUserID)
 	require.ErrorIs(t, requestUserIDErr, ErrNoUserID)
-	require.ErrorIs(t, requestUserIDErr, ErrUnauthorized)
-	var missingUserIDErr NoUserIDError
-	require.ErrorAs(t, requestUserIDErr, &missingUserIDErr)
-	require.Len(t, response.Result().Cookies(), 1)
+	require.Empty(t, response.Result().Cookies())
 }

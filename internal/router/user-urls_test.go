@@ -211,11 +211,12 @@ func TestUserURLsReplaceInvalidTokensAndRejectMissingUserID(t *testing.T) {
 		method      string
 		cookieValue string
 		wantStatus  int
+		wantCookies int
 	}{
-		{name: "invalid token is replaced", method: http.MethodGet, cookieValue: "invalid", wantStatus: http.StatusNoContent},
-		{name: "expired token is replaced", method: http.MethodDelete, cookieValue: expiredTokenString, wantStatus: http.StatusAccepted},
-		{name: "valid token without user ID is rejected on GET", method: http.MethodGet, cookieValue: tokenString, wantStatus: http.StatusUnauthorized},
-		{name: "valid token without user ID is rejected on DELETE", method: http.MethodDelete, cookieValue: tokenString, wantStatus: http.StatusUnauthorized},
+		{name: "invalid token is replaced", method: http.MethodGet, cookieValue: "invalid", wantStatus: http.StatusNoContent, wantCookies: 1},
+		{name: "expired token is replaced", method: http.MethodDelete, cookieValue: expiredTokenString, wantStatus: http.StatusAccepted, wantCookies: 1},
+		{name: "valid token without user ID is rejected on GET", method: http.MethodGet, cookieValue: tokenString, wantStatus: http.StatusUnauthorized, wantCookies: 0},
+		{name: "valid token without user ID is rejected on DELETE", method: http.MethodDelete, cookieValue: tokenString, wantStatus: http.StatusUnauthorized, wantCookies: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -225,7 +226,7 @@ func TestUserURLsReplaceInvalidTokensAndRejectMissingUserID(t *testing.T) {
 			handler.ServeHTTP(response, request)
 
 			require.Equal(t, tt.wantStatus, response.Code)
-			require.Len(t, response.Result().Cookies(), 1)
+			require.Len(t, response.Result().Cookies(), tt.wantCookies)
 		})
 	}
 }

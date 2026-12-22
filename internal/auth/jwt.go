@@ -20,8 +20,7 @@ type claims struct {
 }
 
 type userIdentity struct {
-	id            string
-	missingUserID bool
+	id string
 }
 
 type userIdentityContextKey struct{}
@@ -42,9 +41,6 @@ func UserID(ctx context.Context) (string, error) {
 	if !ok || identity.id == "" {
 		return "", ErrNoUserID
 	}
-	if identity.missingUserID {
-		return identity.id, ErrNoUserID
-	}
 	return identity.id, nil
 }
 
@@ -59,7 +55,7 @@ func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 			missingUserID = validToken && userID == ""
 		}
 
-		if userID == "" {
+		if userID == "" && !missingUserID {
 			var err error
 			userID, err = newUserID()
 			if err != nil {
@@ -84,8 +80,7 @@ func (m *JWTMiddleware) Handler(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), userIdentityContextKey{}, userIdentity{
-			id:            userID,
-			missingUserID: missingUserID,
+			id: userID,
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
