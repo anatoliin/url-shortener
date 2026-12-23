@@ -78,5 +78,10 @@ func main() {
 	}
 	if ctx.Err() != nil {
 		<-shutdownDone
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := r.Stop(shutdownCtx); err != nil {
+			logger.Error().Err(err).Msg("unable to stop delete URL worker")
+		}
 	}
 }

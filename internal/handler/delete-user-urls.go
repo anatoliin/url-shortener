@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/anatoliin/url-shortener/internal/auth"
@@ -38,6 +39,12 @@ type DeleteUserURLsHandler struct {
 	jobs         chan deleteUserURLsJob
 	results      chan error
 	workerDone   chan struct{}
+	resultsDone  chan struct{}
+	workCtx      context.Context
+	cancelWork   context.CancelFunc
+	stopMu       sync.Mutex
+	stopping     bool
+	stopCh       chan struct{}
 }
 
 func NewDeleteUserURLsHandler(lifecycleCtx context.Context, urlService *service.URLService, logger zerolog.Logger, config DeleteUserURLsConfig) *DeleteUserURLsHandler {
@@ -45,6 +52,7 @@ func NewDeleteUserURLsHandler(lifecycleCtx context.Context, urlService *service.
 }
 
 func newDeleteUserURLsHandler(lifecycleCtx context.Context, urlService *service.URLService, logger zerolog.Logger, config DeleteUserURLsConfig) *DeleteUserURLsHandler {
+	workCtx, cancelWork := context.WithCancel(context.Background())
 	h := &DeleteUserURLsHandler{
 		lifecycleCtx: lifecycleCtx,
 		config:       config,
@@ -53,13 +61,57 @@ func newDeleteUserURLsHandler(lifecycleCtx context.Context, urlService *service.
 		jobs:         make(chan deleteUserURLsJob, config.QueueSize),
 		results:      make(chan error, 1),
 		workerDone:   make(chan struct{}),
+		resultsDone:  make(chan struct{}),
+		workCtx:      workCtx,
+		cancelWork:   cancelWork,
+		stopCh:       make(chan struct{}),
 	}
 	go func() {
 		defer close(h.workerDone)
+		defer h.cancelWork()
 		h.deleteBatchWorker()
 	}()
-	go h.collectDeleteResults()
+	go func() {
+		defer close(h.resultsDone)
+		h.collectDeleteResults()
+	}()
+	go func() {
+		select {
+		case <-lifecycleCtx.Done():
+			h.beginStop()
+		case <-h.workerDone:
+		}
+	}()
 	return h
+}
+
+func (h *DeleteUserURLsHandler) beginStop() {
+	h.stopMu.Lock()
+	defer h.stopMu.Unlock()
+	if !h.stopping {
+		h.stopping = true
+		close(h.stopCh)
+	}
+}
+
+func (h *DeleteUserURLsHandler) Stop(ctx context.Context) error {
+	h.beginStop()
+	stopCancel := context.AfterFunc(ctx, h.cancelWork)
+	defer stopCancel()
+
+	select {
+	case <-h.workerDone:
+	case <-ctx.Done():
+		h.cancelWork()
+		return ctx.Err()
+	}
+	select {
+	case <-h.resultsDone:
+		return nil
+	case <-ctx.Done():
+		h.cancelWork()
+		return ctx.Err()
+	}
 }
 
 func (h *DeleteUserURLsHandler) deleteBatchWorker() {
@@ -73,11 +125,9 @@ func (h *DeleteUserURLsHandler) deleteBatchWorker() {
 	var timerC <-chan time.Time
 	batch := make([]model.URLDeletion, 0, h.config.BatchSize)
 	for {
-		if h.lifecycleCtx.Err() != nil {
-			return
-		}
 		select {
-		case <-h.lifecycleCtx.Done():
+		case <-h.stopCh:
+			h.flushQueuedDeleteJobs(batch)
 			return
 		case job := <-h.jobs:
 			if len(batch) == 0 {
@@ -108,9 +158,27 @@ func (h *DeleteUserURLsHandler) deleteBatchWorker() {
 	}
 }
 
+func (h *DeleteUserURLsHandler) flushQueuedDeleteJobs(batch []model.URLDeletion) {
+	for {
+		select {
+		case job := <-h.jobs:
+			batch = append(batch, job.urls...)
+			for len(batch) >= h.config.BatchSize {
+				h.submitDeleteBatch(batch[:h.config.BatchSize])
+				batch = batch[h.config.BatchSize:]
+			}
+		default:
+			if len(batch) > 0 {
+				h.submitDeleteBatch(batch)
+			}
+			return
+		}
+	}
+}
+
 func (h *DeleteUserURLsHandler) submitDeleteBatch(batch []model.URLDeletion) {
 	backoff := h.config.RetryInitialWait
-	ctx, cancel := context.WithTimeout(h.lifecycleCtx, h.config.BatchTimeout)
+	ctx, cancel := context.WithTimeout(h.workCtx, h.config.BatchTimeout)
 	defer cancel()
 	for {
 		err := h.urlService.DeleteUserURLs(ctx, batch)
@@ -193,6 +261,16 @@ func (h *DeleteUserURLsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		urls[i] = model.URLDeletion{UserID: userID, ShortURL: shortURL}
 	}
 
+	h.stopMu.Lock()
+	defer h.stopMu.Unlock()
+	if h.stopping || h.lifecycleCtx.Err() != nil {
+		if !h.stopping {
+			h.stopping = true
+			close(h.stopCh)
+		}
+		http.Error(w, "", http.StatusServiceUnavailable)
+		return
+	}
 	select {
 	case h.jobs <- deleteUserURLsJob{urls: urls}:
 		w.WriteHeader(http.StatusAccepted)

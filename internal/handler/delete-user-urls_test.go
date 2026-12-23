@@ -41,9 +41,20 @@ func testDeleteUserURLsConfig() DeleteUserURLsConfig {
 	}
 }
 
+func newTestDeleteUserURLsHandler(t *testing.T, lifecycleCtx context.Context, repo model.URLRepository, cfg DeleteUserURLsConfig) *DeleteUserURLsHandler {
+	t.Helper()
+	h := NewDeleteUserURLsHandler(lifecycleCtx, service.NewURLService(repo), zerolog.Nop(), cfg)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		require.NoError(t, h.Stop(ctx))
+	})
+	return h
+}
+
 func TestDeleteUserURLsFanInCombinesRequests(t *testing.T) {
 	repo := &captureDeleteRepository{batches: make(chan []model.URLDeletion, 1)}
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), testDeleteUserURLsConfig())
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, testDeleteUserURLsConfig())
 
 	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{
 		{UserID: "user-1", ShortURL: "short-1"},
@@ -65,7 +76,7 @@ func TestDeleteUserURLsFanInCombinesRequests(t *testing.T) {
 
 func TestDeleteUserURLsFlushesPartialBatchAfterInterval(t *testing.T) {
 	repo := &captureDeleteRepository{batches: make(chan []model.URLDeletion, 1)}
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), testDeleteUserURLsConfig())
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, testDeleteUserURLsConfig())
 	want := []model.URLDeletion{{UserID: "user-1", ShortURL: "short-1"}}
 	handler.jobs <- deleteUserURLsJob{urls: want}
 
@@ -81,7 +92,7 @@ func TestDeleteUserURLsFlushesBatchAtSizeLimit(t *testing.T) {
 	repo := &captureDeleteRepository{batches: make(chan []model.URLDeletion, 2)}
 	cfg := testDeleteUserURLsConfig()
 	cfg.BatchSize = 2
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), cfg)
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, cfg)
 	urls := make([]model.URLDeletion, cfg.BatchSize+1)
 	for i := range urls {
 		urls[i] = model.URLDeletion{UserID: "user-1", ShortURL: "short"}
@@ -125,7 +136,7 @@ func TestDeleteUserURLsReturnsServiceUnavailableWhenQueueIsFull(t *testing.T) {
 	}
 	cfg := testDeleteUserURLsConfig()
 	cfg.QueueSize = 2
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), cfg)
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, cfg)
 	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{
 		{UserID: "user-1", ShortURL: "initial"},
 	}}
@@ -176,7 +187,7 @@ func TestDeleteUserURLsRetriesTransientFailure(t *testing.T) {
 			&net.DNSError{Err: "temporary network error", IsTimeout: true},
 		},
 	}
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), testDeleteUserURLsConfig())
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, testDeleteUserURLsConfig())
 	handler.jobs <- deleteUserURLsJob{urls: want}
 
 	for i := 0; i < 3; i++ {
@@ -195,7 +206,7 @@ func TestDeleteUserURLsDoesNotRetryPermanentFailure(t *testing.T) {
 		failures: []error{errors.New("invalid delete request")},
 	}
 	cfg := testDeleteUserURLsConfig()
-	handler := NewDeleteUserURLsHandler(context.Background(), service.NewURLService(repo), zerolog.Nop(), cfg)
+	handler := newTestDeleteUserURLsHandler(t, context.Background(), repo, cfg)
 	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{
 		{UserID: "user-1", ShortURL: "short-1"},
 	}}
@@ -232,6 +243,50 @@ func (r *contextDeleteRepository) DeleteUserURLs(ctx context.Context, urls []mod
 	return nil
 }
 
+type blockingDrainDeleteRepository struct {
+	model.URLRepository
+	calls   chan []model.URLDeletion
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingDrainDeleteRepository) DeleteUserURLs(_ context.Context, urls []model.URLDeletion) error {
+	r.calls <- append([]model.URLDeletion(nil), urls...)
+	if urls[0].ShortURL == "current" {
+		close(r.started)
+		<-r.release
+	}
+	return nil
+}
+
+func TestDeleteUserURLsStopDrainsCurrentAndQueuedBatches(t *testing.T) {
+	lifecycleCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	repo := &blockingDrainDeleteRepository{
+		calls:   make(chan []model.URLDeletion, 2),
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	cfg := testDeleteUserURLsConfig()
+	handler := newTestDeleteUserURLsHandler(t, lifecycleCtx, repo, cfg)
+	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{{UserID: "user-1", ShortURL: "current"}}}
+
+	select {
+	case <-repo.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("current batch did not start")
+	}
+	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{{UserID: "user-1", ShortURL: "queued"}}}
+	cancel()
+	close(repo.release)
+
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+	defer stopCancel()
+	require.NoError(t, handler.Stop(stopCtx))
+	require.Equal(t, []model.URLDeletion{{UserID: "user-1", ShortURL: "current"}}, <-repo.calls)
+	require.Equal(t, []model.URLDeletion{{UserID: "user-1", ShortURL: "queued"}}, <-repo.calls)
+}
+
 func TestDeleteUserURLsBatchTimeoutAllowsQueueToContinue(t *testing.T) {
 	lifecycleCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -242,7 +297,7 @@ func TestDeleteUserURLsBatchTimeoutAllowsQueueToContinue(t *testing.T) {
 	}
 	cfg := testDeleteUserURLsConfig()
 	cfg.BatchTimeout = 20 * time.Millisecond
-	handler := newDeleteUserURLsHandler(lifecycleCtx, service.NewURLService(repo), zerolog.Nop(), cfg)
+	handler := newTestDeleteUserURLsHandler(t, lifecycleCtx, repo, cfg)
 	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{
 		{UserID: "user-1", ShortURL: "hang"},
 	}}
@@ -276,8 +331,9 @@ func TestDeleteUserURLsBatchTimeoutAllowsQueueToContinue(t *testing.T) {
 	}
 }
 
-func TestDeleteUserURLsBatchUsesLifecycleContext(t *testing.T) {
+func TestDeleteUserURLsBatchRespectsStopDeadline(t *testing.T) {
 	lifecycleCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	repo := &contextDeleteRepository{
 		calls:     make(chan []model.URLDeletion, 1),
 		started:   make(chan struct{}),
@@ -285,7 +341,7 @@ func TestDeleteUserURLsBatchUsesLifecycleContext(t *testing.T) {
 	}
 	cfg := testDeleteUserURLsConfig()
 	cfg.BatchTimeout = time.Minute
-	handler := newDeleteUserURLsHandler(lifecycleCtx, service.NewURLService(repo), zerolog.Nop(), cfg)
+	handler := newTestDeleteUserURLsHandler(t, lifecycleCtx, repo, cfg)
 	handler.jobs <- deleteUserURLsJob{urls: []model.URLDeletion{
 		{UserID: "user-1", ShortURL: "hang"},
 	}}
@@ -296,17 +352,21 @@ func TestDeleteUserURLsBatchUsesLifecycleContext(t *testing.T) {
 		cancel()
 		t.Fatal("batch did not start")
 	}
-	cancel()
-
-	select {
-	case <-handler.workerDone:
-	case <-time.After(time.Second):
-		t.Fatal("worker did not stop after lifecycle cancellation")
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stopCancel()
+	err := handler.Stop(stopCtx)
+	if err != nil {
+		require.ErrorIs(t, err, context.DeadlineExceeded)
 	}
 	select {
 	case err := <-repo.cancelled:
 		require.ErrorIs(t, err, context.Canceled)
 	case <-time.After(time.Second):
-		t.Fatal("batch did not receive lifecycle cancellation")
+		t.Fatal("batch did not receive stop deadline")
+	}
+	select {
+	case <-handler.workerDone:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not stop after stop deadline")
 	}
 }

@@ -32,12 +32,23 @@ func testDeleteUserURLsConfig() handler.DeleteUserURLsConfig {
 	}
 }
 
+func newTestRouter(t *testing.T, redirectURL *url.URL, repo model.URLRepository, secret []byte) *router.Router {
+	t.Helper()
+	r, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), secret, testDeleteUserURLsConfig())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		require.NoError(t, r.Stop(ctx))
+	})
+	return r
+}
+
 func TestGetUserURLsReturnsOnlyCurrentUsersURLs(t *testing.T) {
 	redirectURL, err := url.Parse("https://short.example/base")
 	require.NoError(t, err)
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte("0123456789abcdef0123456789abcdef"), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte("0123456789abcdef0123456789abcdef"))
 
 	shortenRequest := httptest.NewRequest(http.MethodPost, "/api/shorten", bytes.NewBufferString(`{"url":"https://original.example/path"}`))
 	shortenResponse := httptest.NewRecorder()
@@ -78,8 +89,7 @@ func TestGetUserURLsRejectsCookieWithoutUserID(t *testing.T) {
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte(secret), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte(secret))
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
@@ -104,8 +114,7 @@ func TestDeleteUserURLsSoftDeletesCurrentUsersURLs(t *testing.T) {
 		release:       make(chan struct{}),
 		completed:     make(chan struct{}),
 	}
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte("0123456789abcdef0123456789abcdef"), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte("0123456789abcdef0123456789abcdef"))
 
 	shortenRequest := httptest.NewRequest(http.MethodPost, "/api/shorten", bytes.NewBufferString(`{"url":"https://original.example/path"}`))
 	shortenResponse := httptest.NewRecorder()
@@ -161,8 +170,7 @@ func TestDeleteUserURLsRejectsInvalidJSON(t *testing.T) {
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte("0123456789abcdef0123456789abcdef"), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte("0123456789abcdef0123456789abcdef"))
 
 	for _, body := range []string{"invalid", "[] trailing data", "null"} {
 		request := httptest.NewRequest(http.MethodDelete, "/api/user/urls", strings.NewReader(body))
@@ -177,8 +185,7 @@ func TestDeleteUserURLsRejectsOversizedBody(t *testing.T) {
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte("0123456789abcdef0123456789abcdef"), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte("0123456789abcdef0123456789abcdef"))
 
 	body := "[" + strings.Repeat(" ", 2048) + "]"
 	request := httptest.NewRequest(http.MethodDelete, "/api/user/urls", strings.NewReader(body))
@@ -192,8 +199,7 @@ func TestUserURLsReplaceInvalidTokensAndRejectMissingUserID(t *testing.T) {
 	const secret = "0123456789abcdef0123456789abcdef"
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
-	handler, err := router.NewRouter(context.Background(), redirectURL, repository.NewURLMemoryRepository(make(map[string]string)), zerolog.Nop(), []byte(secret), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repository.NewURLMemoryRepository(make(map[string]string)), []byte(secret))
 
 	tokenWithoutUserID := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
@@ -259,8 +265,7 @@ func TestDeleteUserURLsDoesNotDeleteAnotherUsersURL(t *testing.T) {
 		URLRepository: memoryRepo,
 		completed:     make(chan struct{}),
 	}
-	handler, err := router.NewRouter(context.Background(), redirectURL, repo, zerolog.Nop(), []byte(secret), testDeleteUserURLsConfig())
-	require.NoError(t, err)
+	handler := newTestRouter(t, redirectURL, repo, []byte(secret))
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"userId": requesterID,
