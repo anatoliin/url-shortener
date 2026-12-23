@@ -119,9 +119,6 @@ func (h *URLDbRepository) DeleteUserURLs(ctx context.Context, urls []model.URLDe
 func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) (string, error) {
 	var shortURL string
 	err := h.connection.QueryRow(ctx, insertURLStatement, userID, id, url).Scan(&shortURL)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", model.ErrURLAlreadyExists
-	}
 	if err != nil {
 		return "", mapSaveError(err)
 	}
@@ -129,6 +126,10 @@ func (h *URLDbRepository) Save(ctx context.Context, userID, id, url string) (str
 }
 
 func mapSaveError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.ErrURLAlreadyExists
+	}
+
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
 		if pgErr.ConstraintName == "urls_url_unique" {
@@ -139,9 +140,9 @@ func mapSaveError(err error) error {
 	return err
 }
 
-func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) error {
+func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) ([]string, error) {
 	if len(urls) == 0 {
-		return nil
+		return []string{}, nil
 	}
 
 	var batch pgx.Batch
@@ -150,15 +151,16 @@ func (h *URLDbRepository) SaveBatch(ctx context.Context, urls []model.URL) error
 	}
 
 	results := h.connection.SendBatch(ctx, &batch)
-	for range urls {
-		if _, err := results.Exec(); err != nil {
+	shortURLs := make([]string, len(urls))
+	for i := range urls {
+		if err := results.QueryRow().Scan(&shortURLs[i]); err != nil {
 			closeErr := results.Close()
-			return errors.Join(mapSaveError(err), closeErr)
+			return nil, errors.Join(mapSaveError(err), closeErr)
 		}
 	}
 	if err := results.Close(); err != nil {
-		return mapSaveError(err)
+		return nil, mapSaveError(err)
 	}
 
-	return nil
+	return shortURLs, nil
 }

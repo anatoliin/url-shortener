@@ -108,6 +108,55 @@ func TestURLShortenBatchHandler_ServeHTTP(t *testing.T) {
 		require.Equal(t, http.StatusConflict, response.Code)
 	})
 
+	t.Run("returns the existing short URL when restoring a deleted URL", func(t *testing.T) {
+		const (
+			userID      = "user-123"
+			originalURL = "https://example.com/deleted"
+			oldShortURL = "old-short"
+		)
+		repo := repository.NewURLMemoryRepository(make(map[string]string))
+		_, err := repo.Save(context.Background(), userID, oldShortURL, originalURL)
+		require.NoError(t, err)
+		require.NoError(t, repo.DeleteUserURLs(context.Background(), []model.URLDeletion{
+			{UserID: userID, ShortURL: oldShortURL},
+		}))
+		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/api/shorten/batch",
+			strings.NewReader(`[{"correlation_id":"1","original_url":"`+originalURL+`"}]`),
+		)
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		require.Equal(t, http.StatusCreated, response.Code)
+		var items []ShortenBatchResponseItem
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &items))
+		require.Equal(t, redirectURL.JoinPath(oldShortURL).String(), items[0].ShortURL)
+	})
+
+	t.Run("returns conflict for a repeated URL in the same batch", func(t *testing.T) {
+		const originalURL = "https://example.com/repeated"
+		repo := repository.NewURLMemoryRepository(make(map[string]string))
+		handler := NewURLShortenBatchHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/api/shorten/batch",
+			strings.NewReader(`[
+				{"correlation_id":"first","original_url":"`+originalURL+`"},
+				{"correlation_id":"second","original_url":"`+originalURL+`"}
+			]`),
+		)
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		require.Equal(t, http.StatusConflict, response.Code)
+		_, err := repo.FindShortURLByOriginalURL(context.Background(), originalURL)
+		require.ErrorIs(t, err, repository.ErrNotFound)
+	})
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			handler := NewURLShortenBatchHandler(service.NewURLService(repository.NewURLMemoryRepository(make(map[string]string))), redirectURL, zerolog.Nop())
@@ -159,8 +208,8 @@ func (r failingBatchRepository) Save(context.Context, string, string, string) (s
 	return "", r.err
 }
 
-func (r failingBatchRepository) SaveBatch(context.Context, []model.URL) error {
-	return r.err
+func (r failingBatchRepository) SaveBatch(context.Context, []model.URL) ([]string, error) {
+	return nil, r.err
 }
 
 func (r failingBatchRepository) Ping(context.Context) error {

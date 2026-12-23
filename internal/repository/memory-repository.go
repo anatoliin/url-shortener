@@ -110,41 +110,57 @@ func (h *URLMemoryRepository) saveLocked(userID, id, url string) (string, error)
 	return id, nil
 }
 
-func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) error {
+func (h *URLMemoryRepository) SaveBatch(_ context.Context, urls []model.URL) ([]string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	return h.saveBatchLocked(urls)
 }
 
-func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) error {
+func (h *URLMemoryRepository) saveBatchLocked(urls []model.URL) ([]string, error) {
 	if len(urls) == 0 {
-		return nil
+		return []string{}, nil
 	}
 
-	for _, item := range urls {
-		if _, exists := h.storage[item.ShortURL]; exists {
-			return model.ErrCollision
+	shortURLs := make([]string, len(urls))
+	batchShortURLs := make(map[string]struct{}, len(urls))
+	batchOriginalURLs := make(map[string]struct{}, len(urls))
+	for i, item := range urls {
+		if _, exists := batchShortURLs[item.ShortURL]; exists {
+			return nil, model.ErrCollision
 		}
-		if _, exists := h.originalToShort[item.OriginalURL]; exists {
-			return model.ErrURLAlreadyExists
+		batchShortURLs[item.ShortURL] = struct{}{}
+		if _, exists := batchOriginalURLs[item.OriginalURL]; exists {
+			return nil, model.ErrURLAlreadyExists
 		}
+		batchOriginalURLs[item.OriginalURL] = struct{}{}
+
+		existingShortURL, exists := h.originalToShort[item.OriginalURL]
+		if exists && !h.deleted[existingShortURL] {
+			return nil, model.ErrURLAlreadyExists
+		}
+		if !exists {
+			existingShortURL = item.ShortURL
+		}
+		if storedURL, exists := h.storage[item.ShortURL]; exists &&
+			(item.ShortURL != existingShortURL || storedURL != item.OriginalURL) {
+			return nil, model.ErrCollision
+		}
+		shortURLs[i] = existingShortURL
 	}
 
-	batchURLs := make(map[string]struct{}, len(urls))
-	for _, item := range urls {
-		if _, exists := batchURLs[item.OriginalURL]; exists {
-			return model.ErrURLAlreadyExists
+	for i, item := range urls {
+		shortURL := shortURLs[i]
+		if _, exists := h.storage[shortURL]; exists {
+			h.deleted[shortURL] = false
+			h.userIDs[shortURL] = item.UserID
+			continue
 		}
-		batchURLs[item.OriginalURL] = struct{}{}
+		h.storage[shortURL] = item.OriginalURL
+		h.userIDs[shortURL] = item.UserID
+		h.originalToShort[item.OriginalURL] = shortURL
 	}
-
-	for _, item := range urls {
-		h.storage[item.ShortURL] = item.OriginalURL
-		h.userIDs[item.ShortURL] = item.UserID
-		h.originalToShort[item.OriginalURL] = item.ShortURL
-	}
-	return nil
+	return shortURLs, nil
 }
 
 func (h *URLMemoryRepository) deleteLocked(shortURL, originalURL string) {

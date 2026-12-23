@@ -133,7 +133,7 @@ func TestURLFileRepository_SaveBatchPersistenceFailureRollsBackIndex(t *testing.
 	require.NoError(t, err)
 	repo.filename = t.TempDir()
 
-	err = repo.SaveBatch(context.Background(), []model.URL{
+	_, err = repo.SaveBatch(context.Background(), []model.URL{
 		{ShortURL: "short", OriginalURL: "https://example.com"},
 	})
 

@@ -16,10 +16,10 @@ type batchRetryRepository struct {
 	calls  int
 }
 
-func (r *batchRetryRepository) SaveBatch(ctx context.Context, urls []model.URL) error {
+func (r *batchRetryRepository) SaveBatch(ctx context.Context, urls []model.URL) ([]string, error) {
 	r.calls++
 	if r.calls <= len(r.errors) && r.errors[r.calls-1] != nil {
-		return r.errors[r.calls-1]
+		return nil, r.errors[r.calls-1]
 	}
 	return r.URLRepository.SaveBatch(ctx, urls)
 }

@@ -83,20 +83,44 @@ func (h *URLFileRepository) Save(_ context.Context, userID, id, url string) (str
 	return shortURL, nil
 }
 
-func (h *URLFileRepository) SaveBatch(_ context.Context, urls []model.URL) error {
+func (h *URLFileRepository) SaveBatch(_ context.Context, urls []model.URL) ([]string, error) {
 	h.URLMemoryRepository.mu.Lock()
 	defer h.URLMemoryRepository.mu.Unlock()
 
-	if err := h.URLMemoryRepository.saveBatchLocked(urls); err != nil {
-		return err
+	type previousURLState struct {
+		shortURL string
+		userID   string
+		deleted  bool
+		exists   bool
+	}
+	previous := make(map[string]previousURLState, len(urls))
+	for _, item := range urls {
+		shortURL, exists := h.URLMemoryRepository.originalToShort[item.OriginalURL]
+		previous[item.OriginalURL] = previousURLState{
+			shortURL: shortURL,
+			userID:   h.URLMemoryRepository.userIDs[shortURL],
+			deleted:  h.URLMemoryRepository.deleted[shortURL],
+			exists:   exists,
+		}
+	}
+
+	shortURLs, err := h.URLMemoryRepository.saveBatchLocked(urls)
+	if err != nil {
+		return nil, err
 	}
 	if err := h.writeStorageLocked(); err != nil {
 		for _, item := range urls {
-			h.URLMemoryRepository.deleteLocked(item.ShortURL, item.OriginalURL)
+			state := previous[item.OriginalURL]
+			if state.exists {
+				h.URLMemoryRepository.deleted[state.shortURL] = state.deleted
+				h.URLMemoryRepository.userIDs[state.shortURL] = state.userID
+			} else {
+				h.URLMemoryRepository.deleteLocked(item.ShortURL, item.OriginalURL)
+			}
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	return shortURLs, nil
 }
 
 func (h *URLFileRepository) DeleteUserURLs(_ context.Context, urls []model.URLDeletion) error {

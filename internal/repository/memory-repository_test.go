@@ -76,11 +76,12 @@ func TestURLMemoryRepository(t *testing.T) {
 
 func TestURLMemoryRepository_SaveBatch(t *testing.T) {
 	tests := []struct {
-		name        string
-		initialData map[string]string
-		urls        []model.URL
-		wantErr     error
-		wantStorage map[string]string
+		name          string
+		initialData   map[string]string
+		urls          []model.URL
+		wantErr       error
+		wantShortURLs []string
+		wantStorage   map[string]string
 	}{
 		{
 			name: "saves batch",
@@ -88,6 +89,7 @@ func TestURLMemoryRepository_SaveBatch(t *testing.T) {
 				{ShortURL: "first", OriginalURL: "https://example.com/first"},
 				{ShortURL: "second", OriginalURL: "https://example.com/second"},
 			},
+			wantShortURLs: []string{"first", "second"},
 			wantStorage: map[string]string{
 				"first":  "https://example.com/first",
 				"second": "https://example.com/second",
@@ -130,12 +132,14 @@ func TestURLMemoryRepository_SaveBatch(t *testing.T) {
 			}
 			repo := NewURLMemoryRepository(storage)
 
-			err := repo.SaveBatch(context.Background(), tt.urls)
+			shortURLs, err := repo.SaveBatch(context.Background(), tt.urls)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				require.Nil(t, shortURLs)
 			} else {
 				require.NoError(t, err)
+				require.Equal(t, tt.wantShortURLs, shortURLs)
 			}
 			require.Equal(t, tt.wantStorage, storage)
 			if tt.wantErr == nil {
@@ -147,6 +151,32 @@ func TestURLMemoryRepository_SaveBatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestURLMemoryRepository_SaveBatchRestoresDeletedURLWithExistingShortURL(t *testing.T) {
+	const (
+		userID      = "user-123"
+		originalURL = "https://example.com/deleted"
+		oldShortURL = "old-short"
+	)
+	repo := NewURLMemoryRepository(make(map[string]string))
+	_, err := repo.Save(context.Background(), userID, oldShortURL, originalURL)
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteUserURLs(context.Background(), []model.URLDeletion{
+		{UserID: userID, ShortURL: oldShortURL},
+	}))
+
+	shortURLs, err := repo.SaveBatch(context.Background(), []model.URL{
+		{UserID: userID, ShortURL: "new-short", OriginalURL: originalURL},
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, []string{oldShortURL}, shortURLs)
+	gotURL, err := repo.FindByID(context.Background(), oldShortURL)
+	require.NoError(t, err)
+	require.Equal(t, originalURL, gotURL)
+	_, err = repo.FindByID(context.Background(), "new-short")
+	require.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestURLMemoryRepository_FindShortURLByOriginalURL(t *testing.T) {
@@ -169,9 +199,10 @@ func TestURLMemoryRepository_StoresUserID(t *testing.T) {
 
 	_, err := repo.Save(context.Background(), "user-123", "single", "https://single.example")
 	require.NoError(t, err)
-	require.NoError(t, repo.SaveBatch(context.Background(), []model.URL{
+	_, err = repo.SaveBatch(context.Background(), []model.URL{
 		{UserID: "user-456", ShortURL: "batch", OriginalURL: "https://batch.example"},
-	}))
+	})
+	require.NoError(t, err)
 
 	require.Equal(t, "user-123", repo.userIDs["single"])
 	require.Equal(t, "user-456", repo.userIDs["batch"])
@@ -183,9 +214,10 @@ func TestURLMemoryRepository_FindByUserID(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.Save(context.Background(), "user-456", "other", "https://other.example")
 	require.NoError(t, err)
-	require.NoError(t, repo.SaveBatch(context.Background(), []model.URL{
+	_, err = repo.SaveBatch(context.Background(), []model.URL{
 		{UserID: "user-123", ShortURL: "second", OriginalURL: "https://second.example"},
-	}))
+	})
+	require.NoError(t, err)
 
 	urls, err := repo.FindByUserID(context.Background(), "user-123")
 

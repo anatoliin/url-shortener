@@ -74,9 +74,9 @@ func (s *URLService) GetShortURLs(ctx context.Context, userID string, originalUR
 			}
 		}
 
-		err = s.repo.SaveBatch(ctx, urls)
+		savedShortURLs, err := s.repo.SaveBatch(ctx, urls)
 		if err == nil {
-			return uniqueShortURLs, nil
+			return savedShortURLs, nil
 		}
 		if !errors.Is(err, model.ErrCollision) {
 			return nil, err

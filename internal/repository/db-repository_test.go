@@ -26,6 +26,7 @@ type mockDBConnection struct {
 	batchCalls   int
 	batchSize    int
 	batch        *pgx.Batch
+	batchRows    []pgx.Row
 	batchResults *mockBatchResults
 }
 
@@ -51,7 +52,18 @@ func (m *mockDBConnection) SendBatch(_ context.Context, batch *pgx.Batch) pgx.Ba
 	m.batchCalls++
 	m.batchSize = len(batch.QueuedQueries)
 	m.batch = batch
-	m.batchResults = &mockBatchResults{execErr: m.execErr, closeErr: m.closeErr}
+	batchRows := m.batchRows
+	if batchRows == nil {
+		batchRows = make([]pgx.Row, 0, len(batch.QueuedQueries))
+		for _, query := range batch.QueuedQueries {
+			if m.execErr != nil {
+				batchRows = append(batchRows, mockRow{err: m.execErr})
+			} else if query.SQL == insertURLStatement {
+				batchRows = append(batchRows, mockRow{value: query.Arguments[1].(string)})
+			}
+		}
+	}
+	m.batchResults = &mockBatchResults{execErr: m.execErr, closeErr: m.closeErr, rows: batchRows}
 	return m.batchResults
 }
 
@@ -63,6 +75,9 @@ type mockBatchResults struct {
 	execErr   error
 	closeErr  error
 	execCalls int
+	rows      []pgx.Row
+	rowIndex  int
+	rowCalls  int
 	closed    bool
 }
 
@@ -76,7 +91,13 @@ func (m *mockBatchResults) Query() (pgx.Rows, error) {
 }
 
 func (m *mockBatchResults) QueryRow() pgx.Row {
-	panic("unexpected QueryRow call")
+	m.rowCalls++
+	if m.rowIndex >= len(m.rows) {
+		return mockRow{err: pgx.ErrNoRows}
+	}
+	row := m.rows[m.rowIndex]
+	m.rowIndex++
+	return row
 }
 
 func (m *mockBatchResults) Close() error {
@@ -360,12 +381,13 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 		conn := &mockDBConnection{}
 		repo := NewURLDbRepository(conn)
 
-		err := repo.SaveBatch(context.Background(), urls)
+		shortURLs, err := repo.SaveBatch(context.Background(), urls)
 
 		require.NoError(t, err)
+		require.Equal(t, []string{"first", "second"}, shortURLs)
 		require.Equal(t, 1, conn.batchCalls)
 		require.Equal(t, len(urls), conn.batchSize)
-		require.Equal(t, len(urls), conn.batchResults.execCalls)
+		require.Equal(t, len(urls), conn.batchResults.rowCalls)
 		require.True(t, conn.batchResults.closed)
 		for i, query := range conn.batch.QueuedQueries {
 			require.Equal(t, insertURLStatement, query.SQL)
@@ -378,11 +400,12 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 		conn := &mockDBConnection{execErr: execErr}
 		repo := NewURLDbRepository(conn)
 
-		err := repo.SaveBatch(context.Background(), urls)
+		shortURLs, err := repo.SaveBatch(context.Background(), urls)
 
 		require.ErrorIs(t, err, model.ErrCollision)
+		require.Nil(t, shortURLs)
 		require.Equal(t, 1, conn.batchCalls)
-		require.Equal(t, 1, conn.batchResults.execCalls)
+		require.Equal(t, 1, conn.batchResults.rowCalls)
 		require.True(t, conn.batchResults.closed)
 	})
 
@@ -391,9 +414,53 @@ func TestURLDbRepository_SaveBatch(t *testing.T) {
 		conn := &mockDBConnection{closeErr: closeErr}
 		repo := NewURLDbRepository(conn)
 
-		err := repo.SaveBatch(context.Background(), urls)
+		_, err := repo.SaveBatch(context.Background(), urls)
 
 		require.ErrorIs(t, err, closeErr)
+		require.True(t, conn.batchResults.closed)
+	})
+
+	t.Run("returns URL already exists when an active duplicate returns no row", func(t *testing.T) {
+		conn := &mockDBConnection{batchRows: []pgx.Row{mockRow{err: pgx.ErrNoRows}}}
+		repo := NewURLDbRepository(conn)
+
+		shortURLs, err := repo.SaveBatch(context.Background(), urls[:1])
+
+		require.ErrorIs(t, err, model.ErrURLAlreadyExists)
+		require.Nil(t, shortURLs)
+		require.Equal(t, 1, conn.batchResults.rowCalls)
+		require.True(t, conn.batchResults.closed)
+	})
+
+	t.Run("returns existing short URL when restoring a deleted URL", func(t *testing.T) {
+		conn := &mockDBConnection{batchRows: []pgx.Row{mockRow{value: "old-short"}}}
+		repo := NewURLDbRepository(conn)
+
+		shortURLs, err := repo.SaveBatch(context.Background(), []model.URL{
+			{UserID: "user-123", ShortURL: "new-short", OriginalURL: "https://example.com/deleted"},
+		})
+
+		require.NoError(t, err)
+		require.Equal(t, []string{"old-short"}, shortURLs)
+		require.True(t, conn.batchResults.closed)
+	})
+
+	t.Run("rejects repeated original URL in one batch", func(t *testing.T) {
+		conn := &mockDBConnection{batchRows: []pgx.Row{
+			mockRow{value: "first"},
+			mockRow{err: pgx.ErrNoRows},
+		}}
+		repo := NewURLDbRepository(conn)
+		repeatedURLs := []model.URL{
+			{UserID: "user-123", ShortURL: "first", OriginalURL: "https://example.com/repeated"},
+			{UserID: "user-123", ShortURL: "second", OriginalURL: "https://example.com/repeated"},
+		}
+
+		shortURLs, err := repo.SaveBatch(context.Background(), repeatedURLs)
+
+		require.ErrorIs(t, err, model.ErrURLAlreadyExists)
+		require.Nil(t, shortURLs)
+		require.Equal(t, 2, conn.batchResults.rowCalls)
 		require.True(t, conn.batchResults.closed)
 	})
 }
