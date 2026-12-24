@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/anatoliin/url-shortener/internal/auth"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/rs/zerolog"
 )
@@ -44,7 +45,8 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	result, err := shortenURLs(r.Context(), h.urlService, h.redirectURL, req)
+	userID, _ := auth.UserID(r.Context())
+	result, err := shortenURLs(r.Context(), userID, h.urlService, h.redirectURL, req)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)
@@ -68,7 +70,7 @@ func (h *URLShortenBatchHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	_, _ = w.Write(resp)
 }
 
-func shortenURLs(context context.Context, urlService *service.URLService, redirectURL *url.URL, requestItems []ShortenBatchRequestItem) ([]ShortenBatchResponseItem, error) {
+func shortenURLs(context context.Context, userID string, urlService *service.URLService, redirectURL *url.URL, requestItems []ShortenBatchRequestItem) ([]ShortenBatchResponseItem, error) {
 	for _, requestItem := range requestItems {
 		parsed, err := url.ParseRequestURI(requestItem.OriginalURL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -81,7 +83,7 @@ func shortenURLs(context context.Context, urlService *service.URLService, redire
 		originalURLs[i] = item.OriginalURL
 	}
 
-	shortURLs, err := urlService.GetShortURLs(context, originalURLs)
+	shortURLs, err := urlService.GetShortURLs(context, userID, originalURLs)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/anatoliin/url-shortener/internal/auth"
 	"github.com/anatoliin/url-shortener/internal/service"
 	"github.com/rs/zerolog"
 )
@@ -28,7 +29,8 @@ func (h *URLPostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rawURL := string(body)
 
-	result, err := shortenURL(r.Context(), h.urlService, h.redirectURL, rawURL)
+	userID, _ := auth.UserID(r.Context())
+	result, err := shortenURL(r.Context(), userID, h.urlService, h.redirectURL, rawURL)
 	if err != nil {
 		if errors.Is(err, ErrInvalidURL) {
 			http.Error(w, "", http.StatusBadRequest)

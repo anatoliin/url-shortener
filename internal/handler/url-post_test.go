@@ -146,7 +146,8 @@ func TestURLPostHandler_ServeHTTP(t *testing.T) {
 func TestURLPostHandler_ReturnsConflictForExistingURL(t *testing.T) {
 	const originalURL = "https://example.com/already-shortened"
 	repo := repository.NewURLMemoryRepository(make(map[string]string))
-	require.NoError(t, repo.Save(context.Background(), "existing", originalURL))
+	_, err := repo.Save(context.Background(), "", "existing", originalURL)
+	require.NoError(t, err)
 	redirectURL, err := url.Parse("https://short.example")
 	require.NoError(t, err)
 	handler := NewURLPostHandler(service.NewURLService(repo), redirectURL, zerolog.Nop())

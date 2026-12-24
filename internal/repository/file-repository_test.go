@@ -93,18 +93,25 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 
 			repo, err := NewURLFileRepository(filename)
 			require.NoError(t, err)
-			require.NoError(t, repo.Save(context.Background(), tt.id, tt.originalURL))
+			_, err = repo.Save(context.Background(), "user-123", tt.id, tt.originalURL)
+			require.NoError(t, err)
 
 			data, err := os.ReadFile(filename)
 			require.NoError(t, err)
 			var records []struct {
-				ID string `json:"uuid"`
+				ID          string `json:"uuid"`
+				UserID      string `json:"user_id"`
+				ShortURL    string `json:"short_url"`
+				OriginalURL string `json:"original_url"`
 			}
 			require.NoError(t, json.Unmarshal(data, &records))
 			require.Len(t, records, len(tt.wantRecordID))
 			recordIDs := make([]string, len(records))
 			for i, record := range records {
 				recordIDs[i] = record.ID
+				if record.ShortURL == tt.id {
+					require.Equal(t, "user-123", record.UserID)
+				}
 			}
 			require.ElementsMatch(t, tt.wantRecordID, recordIDs)
 
@@ -115,6 +122,7 @@ func TestURLFileRepository_CloseWritesCurrentData(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, wantURL, got)
 			}
+			require.Equal(t, "user-123", reopened.userIDs[tt.id])
 		})
 	}
 }
@@ -125,7 +133,7 @@ func TestURLFileRepository_SaveBatchPersistenceFailureRollsBackIndex(t *testing.
 	require.NoError(t, err)
 	repo.filename = t.TempDir()
 
-	err = repo.SaveBatch(context.Background(), []model.URL{
+	_, err = repo.SaveBatch(context.Background(), []model.URL{
 		{ShortURL: "short", OriginalURL: "https://example.com"},
 	})
 
@@ -133,5 +141,38 @@ func TestURLFileRepository_SaveBatchPersistenceFailureRollsBackIndex(t *testing.
 	_, err = repo.FindShortURLByOriginalURL(context.Background(), "https://example.com")
 	require.ErrorIs(t, err, ErrNotFound)
 	_, err = repo.FindByID(context.Background(), "short")
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestURLFileRepository_DeleteUserURLsPersistsAcrossRestart(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "urls.json")
+	repo, err := NewURLFileRepository(filename)
+	require.NoError(t, err)
+
+	_, err = repo.Save(context.Background(), "user-1", "deleted", "https://example.com/deleted")
+	require.NoError(t, err)
+	_, err = repo.Save(context.Background(), "user-1", "active", "https://example.com/active")
+	require.NoError(t, err)
+	_, err = repo.Save(context.Background(), "user-2", "foreign", "https://example.com/foreign")
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteUserURLs(context.Background(), []model.URLDeletion{
+		{UserID: "user-1", ShortURL: "deleted"},
+		{UserID: "user-1", ShortURL: "foreign"},
+	}))
+
+	reopened, err := NewURLFileRepository(filename)
+	require.NoError(t, err)
+	_, err = reopened.FindByID(context.Background(), "deleted")
+	require.ErrorIs(t, err, model.ErrURLDeleted)
+	got, err := reopened.FindByID(context.Background(), "foreign")
+	require.NoError(t, err)
+	require.Equal(t, "https://example.com/foreign", got)
+
+	urls, err := reopened.FindByUserID(context.Background(), "user-1")
+	require.NoError(t, err)
+	require.Equal(t, []model.URL{
+		{UserID: "user-1", ShortURL: "active", OriginalURL: "https://example.com/active"},
+	}, urls)
+	_, err = reopened.FindShortURLByOriginalURL(context.Background(), "https://example.com/deleted")
 	require.ErrorIs(t, err, ErrNotFound)
 }
